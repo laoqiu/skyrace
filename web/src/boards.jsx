@@ -31,7 +31,7 @@ export function publicLabel(p) {
   if (p.bot) return p.nick;
   if (p.publicEmail) return p.publicEmail;
   const id = p.id.replaceAll('-', '').slice(0, 12).toUpperCase();
-  return (p.simulated ? 'AI · ' : '') + 'ID ' + id;
+  return 'ID:' + id;
 }
 export function Pilot({ p }) {
   return (

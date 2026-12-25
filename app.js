@@ -778,7 +778,7 @@ function show(page) {
         .join('');
   if (page === 'history') {
     content.innerHTML =
-      '<p>本机保留当前规则下最近 15 场完赛记录。旧规则的存档单独保留。</p>' +
+      '<p>本机保留最近 15 场完赛记录。</p>' +
       records
         .map(
           (r, i) =>

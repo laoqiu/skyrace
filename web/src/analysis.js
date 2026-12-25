@@ -49,7 +49,7 @@ export function reconstruct(record) {
       end:
         winner < 0
           ? frames.at(-1).planes.some((p) => p.hp)
-            ? '旧规则超时平局'
+            ? '时间耗尽，平局'
             : '全员出局，平局'
           : name(winner) + ' 获胜',
     }[e.type];
@@ -160,7 +160,7 @@ export function report(game, i) {
         : reason === '撞机'
           ? '检查交会前 0.5 秒的相对航向，提前向侧后方脱离，并在接触前使用护盾。'
           : lock > life * 0.1
-            ? '本场沿用旧碰撞规则。对比边界和陨石附近的航向，尝试提早一个转弯半径避让。'
+            ? '对比边界和陨石附近的航向，尝试提早一个转弯半径避让。'
             : p.shots && p.hits / p.shots < 0.3
               ? '普通弹命中率低于 30%。用目标速度预瞄，分散三发子弹的射击时间。'
               : full > life * 0.5

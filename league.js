@@ -798,9 +798,7 @@ const League = (() => {
       content.innerHTML =
         '<button class="back" data-open="history">← 全部对局记录</button><h2>第 ' +
         r.round +
-        ' 局 · 回放</h2><p>规则 v' +
-        replay.cfg.ruleset +
-        '　/　' +
+        ' 局 · 回放</h2><p>时长 ' +
         (r.length / FPS).toFixed(2) +
         ' 秒</p><div>' +
         logList(true) +

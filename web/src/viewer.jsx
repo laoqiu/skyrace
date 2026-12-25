@@ -388,9 +388,6 @@ export function Viewer({ record, state, autoplay, next, back, review = false }) 
             <h2>
               <Activity />
               {title}
-              {record?.cfg.ruleset < Sky.rules.version && (
-                <small title="按比赛时的历史规则播放">旧规则 v{record.cfg.ruleset}</small>
-              )}
             </h2>
             <div className="tools">
               {autoplay && record && !record.demo && <small>最近 {state.recent.length} 场循环</small>}

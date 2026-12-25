@@ -107,6 +107,10 @@ function App() {
         })
         .catch((e) => {
           if (!cancelled) {
+            if (route === 'replay' && e.message === '对局不存在') {
+              setRecord({ key, missing: true });
+              return;
+            }
             setError(e.message);
             if (route === 'demo') timer = setTimeout(loadRecord, 5000);
           }
@@ -166,6 +170,22 @@ function App() {
     if (page === 'trial' && !trial) return <Button onClick={() => go('free')}>重新开始自由赛</Button>;
     if (key === 'demo' && record?.key !== key) return <p>正在准备官方演示赛…</p>;
     if ((key && key !== record?.key) || (lobby && !round && newest)) return <p>载入对局…</p>;
+    if (key && record?.missing) {
+      return (
+        <div className="lineup panel">
+          <p>这场比赛已不再提供回放。</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setRound(newest || 0);
+              go('');
+            }}
+          >
+            观看最近比赛
+          </Button>
+        </div>
+      );
+    }
     const replay = page === 'trial' ? trial : key ? record.value : null;
     return (
       <Viewer

@@ -57,7 +57,7 @@ export function Recent({ archive, close, select }) {
             ))}
           {archive.length > 0 && (
             <details>
-              <summary>本机旧版对局 · {archive.length}</summary>
+              <summary>本机对局 · {archive.length}</summary>
               <Records list={archive} legacy onSelect={select} />
             </details>
           )}

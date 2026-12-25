@@ -378,10 +378,26 @@ tbody tr:nth-child(3) td i {
   overflow-wrap: anywhere;
 }
 .identity {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px;
 }
-.identity .pilot {
-  min-width: 175px;
+.identity > *,
+.pilot-account > .pilot {
+  min-width: 0;
+}
+.pilot-account {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.pilot-account .pilot span:not([data-slot]) {
+  max-width: none;
+}
+.pilot-account .pilot small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 textarea.code {
   field-sizing: fixed;
@@ -510,8 +526,8 @@ textarea.code {
     grid-template-columns: 100%;
   }
   .identity {
-    flex-wrap: wrap;
-    gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
   }
   .record {
     grid-template-columns: auto auto 1fr auto;

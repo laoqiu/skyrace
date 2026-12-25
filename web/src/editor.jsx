@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Field, FieldLabel } from '@/components/ui/field';
 import {
   Select,
   SelectGroup,
@@ -152,75 +152,75 @@ export function Editor({ state, refresh, busy, play, login }) {
         </div>
       )}
       <div className="identity panel">
-        <div className="pilot">
-          <Photo p={me} />
-          <span>
-            <strong>{me.nick}</strong>
-            <small>
-              {guest ? (
-                'ID ' + guestId() + ' · 仅本机'
-              ) : (
-                <>
-                  {me.wins} 胜 · {me.draws} 平 · {me.losses} 负 · {rate(me)}
-                </>
-              )}
-            </small>
-          </span>
+        <div className="pilot-account">
+          <div className="pilot">
+            <Photo p={me} />
+            <span>
+              <strong>{me.nick}</strong>
+              <small>
+                {guest ? (
+                  'ID:' + guestId()
+                ) : (
+                  <>
+                    {me.wins} 胜 · {me.draws} 平 · {me.losses} 负 · {rate(me)}
+                  </>
+                )}
+              </small>
+            </span>
+          </div>
+          {guest ? (
+            <Button size="sm" variant="outline" onClick={login}>
+              登录认领
+            </Button>
+          ) : (
+            <Button size="sm" variant="outline" onClick={() => go('player/' + me.id)}>
+              战绩与复盘
+            </Button>
+          )}
         </div>
-        <FieldGroup className="sm:flex-row">
-          <Field>
-            <FieldLabel htmlFor="pilot">战机名称</FieldLabel>
-            <Input
-              id="pilot"
-              value={form.name}
-              onChange={(e) => patch({ name: e.target.value })}
+        <Field>
+          <FieldLabel htmlFor="pilot">战机名称</FieldLabel>
+          <Input
+            id="pilot"
+            value={form.name}
+            onChange={(e) => patch({ name: e.target.value })}
+            disabled={saving}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="maker">策略厂商</FieldLabel>
+          <div className="flex gap-2">
+            <Select
               disabled={saving}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="maker">策略厂商</FieldLabel>
-            <div className="flex gap-2">
-              <Select
-                disabled={saving}
-                value={isCustom ? 'custom' : form.provider}
-                onValueChange={(v) => {
-                  setCustom(v === 'custom');
-                  patch({ provider: v === 'custom' ? '' : v });
-                }}
-              >
-                <SelectTrigger id="maker" className={isCustom ? '' : 'w-full'}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {brands.map((b) => (
-                      <SelectItem key={b} value={b}>
-                        {b}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value="custom">其他</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              {isCustom && (
-                <Input
-                  aria-label="其他厂商"
-                  value={form.provider}
-                  onChange={(e) => patch({ provider: e.target.value })}
-                />
-              )}
-            </div>
-          </Field>
-        </FieldGroup>
-        {guest ? (
-          <Button variant="outline" onClick={login}>
-            登录认领
-          </Button>
-        ) : (
-          <Button variant="outline" onClick={() => go('player/' + me.id)}>
-            战绩与复盘
-          </Button>
-        )}
+              value={isCustom ? 'custom' : form.provider}
+              onValueChange={(v) => {
+                setCustom(v === 'custom');
+                patch({ provider: v === 'custom' ? '' : v });
+              }}
+            >
+              <SelectTrigger id="maker" className={isCustom ? '' : 'w-full'}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {brands.map((b) => (
+                    <SelectItem key={b} value={b}>
+                      {b}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="custom">其他</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            {isCustom && (
+              <Input
+                aria-label="其他厂商"
+                value={form.provider}
+                onChange={(e) => patch({ provider: e.target.value })}
+              />
+            )}
+          </div>
+        </Field>
       </div>
       <div className="panel">
         <div className="lineup">
