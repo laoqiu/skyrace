@@ -20,12 +20,14 @@
   {
     "id": "qwen3.7-plus",
     "name": "Qwen3.7-Plus",
-    "provider": "通义千问"
+    "provider": "通义千问",
+    "pending": true
   },
   {
     "id": "gemini",
     "name": "Gemini",
-    "provider": "Google"
+    "provider": "Google",
+    "pending": true
   },
   {
     "id": "doubao-seed-2-1-pro-260915",

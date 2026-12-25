@@ -5,24 +5,34 @@ const Strategy=(()=>{
  const size=source=>Array.from(normalize(source)).length;
  function chase(s){
   const p=s.me;
-  let target, best=Infinity;
-  for (const enemy of s.enemies) {
-    const d=Math.hypot(enemy.x-p.x, enemy.y-p.y);
-    if (d<best) { best=d; target=enemy; }
+  const distance=q=>Math.hypot(q.x-p.x,q.y-p.y);
+  const target=s.enemies.sort((a,b)=>distance(a)-distance(b))[0];
+  if(!target)return {turn:0,move:{x:0,y:0}};
+  // 机头预瞄，推进器独立选择移动方向。
+  const d=distance(target), lead=Math.min(.65,d/420);
+  const aim=Math.atan2(target.y+target.vy*lead-p.y,target.x+target.vx*lead-p.x);
+  const error=Math.atan2(Math.sin(aim-p.a),Math.cos(aim-p.a));
+  const z=s.zone;
+  const retreat=p.x<z.left+50||p.x>z.right-50||p.y<z.top+50||p.y>z.bottom-50;
+  const item=!p.item&&s.drops.find(q=>distance(q)<190);
+  const goal=retreat?{x:600,y:380}:item||target;
+  let angle=Math.atan2(goal.y-p.y,goal.x-p.x);
+  if(!retreat&&!item&&d<175)angle+=Math.PI*.65;
+  let task=item?'抢补给':'追击';
+  // 预计会受阻时，沿墙移动一小段再重新选路。
+  const x=p.x+Math.cos(angle)*40,y=p.y+Math.sin(angle)*40;
+  const obstacle=s.walls.find(w=>x>w.x-24&&x<w.x+w.width+24&&y>w.y-24&&y<w.y+w.height+24);
+  if(obstacle){
+    angle=obstacle.width>obstacle.height?(p.x<obstacle.x+obstacle.width/2?Math.PI:0):
+      (p.y<obstacle.y+obstacle.height/2?-Math.PI/2:Math.PI/2);
+    task="避障";
   }
-  if (!target) return {turn:0};
-  // 估算目标在弹丸飞行期间的位移
-  const lead=Math.min(1,best/420)*112;
-  const x=target.x+lead*Math.cos(target.a)-p.x;
-  const y=target.y+lead*Math.sin(target.a)-p.y;
-  const diff=Math.atan2(y,x)-p.a;
-  const angle=Math.atan2(Math.sin(diff),Math.cos(diff));
   return {
-    turn:angle*3-p.omega*0.12,
-    fire:Math.abs(angle)<0.18,
-    brake:best<130,
-    use:!!p.item && best<200,
-    task:"追击"
+    turn:error*3-p.omega*.12,
+    move:{x:Math.cos(angle),y:Math.sin(angle)},
+    fire:Math.abs(error)<.13 && !s.walls.some(w=>w.hp===null && shotReflectionAngle(w,p,p.a)!==null &&
+        Math.hypot(w.x+w.width/2-p.x,w.y+w.height/2-p.y)<d),
+    use:!!p.item && d<230, task
   };
  }
  function orbit(s){
@@ -222,7 +232,7 @@ const Strategy=(()=>{
   ['风铃','预警来弹，刹车转向',guard],['拾荒者','击碎陨石，争夺道具',mine],
   ['回声','借石反射，寻找侧击',ricochet],['赤焰','集中火力，追击残血',rush],
   ['海燕','避让陨石，远离边界',patrol]
- ].map(([name,desc,fn])=>({name,desc,code:example(fn)}));
+ ].map(([name,desc,fn])=>({name,desc,code:fn===chase?fn.toString().replace("function chase","function decide"):example(fn)}));
  return {max,normalize,size,examples};
 })();
 if(typeof module!=='undefined')module.exports=Strategy;

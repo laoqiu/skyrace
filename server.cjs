@@ -9,6 +9,7 @@ const root = __dirname,
   Strategy = require('./strategy.js');
 const staticFiles = {
   '/': 'index.html',
+  '/station.js': 'station.js',
   '/engine.js': 'engine.js',
   '/audio.js': 'audio.js',
   '/app.js': 'app.js',
@@ -182,7 +183,7 @@ function createServer({
       team,
       seed: Math.floor(Math.random() * 2147483647),
       rotation: (round - 1) % capacity,
-      obstacles: 8,
+      map: 'station',
       loot: true,
       human: false,
       bank: false,

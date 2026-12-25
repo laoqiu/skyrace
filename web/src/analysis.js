@@ -24,10 +24,13 @@ export function reconstruct(record) {
     const a = name(e.who),
       b = name(e.target);
     const text = {
-      start: '进入空域',
+      start: g.state.level
+        ? '进入空间站 · ' + { open: '疏朗', balanced: '均衡', dense: '复杂' }[g.state.level]
+        : '进入空域',
       shrink: '第 ' + e.what + ' 次缩圈，圈外减速 50%，每秒损失 2 点耐久',
       closed: '安全区已完全闭合，全场持续减速并扣血',
       loot: a + ' 拾取' + skills[e.what],
+      panel: a + ' 击破舱壁',
       rock: a + ' 击碎小陨石',
       use: a + ' 使用' + skills[e.what],
       guard: a + ' 护盾抵消撞机',
@@ -89,7 +92,11 @@ export function report(game, i) {
       q = frame.planes[i];
     if (Sky.outside(q, frame.zone)) exposed++;
     const onEdge = q.x === 24 || q.x === Sky.W - 24 || q.y === 24 || q.y === Sky.H - 24;
-    wall = cfg.ruleset >= 9 && onEdge && Sky.dist(q, frames[step - 1].planes[i]) < 0.01 ? wall + 1 : 0;
+    wall =
+      (cfg.ruleset >= 11 ? q.blocked : cfg.ruleset >= 9 && onEdge) &&
+      Sky.dist(q, frames[step - 1].planes[i]) < 0.01
+        ? wall + 1
+        : 0;
     if (wall > longestWall) {
       longestWall = wall;
       wallEnd = step;
@@ -149,13 +156,17 @@ export function report(game, i) {
   const reason = events.find((e) => e.target === i && e.type === 'kill')?.what;
   const tip =
     longestWall >= 2 * FPS
-      ? '连续顶墙时仍在向外推进。预测位置要按机身边界裁剪，并让脱困转向优先于追击。'
+      ? cfg.ruleset >= 11
+        ? '连续顶墙时尝试沿墙移动，先找到通行缺口再向目标推进。'
+        : '连续顶墙时仍在向外推进。预测位置要按机身边界裁剪，并让脱困转向优先于追击。'
       : reason === '圈外损伤'
         ? '按圈外半速估算回撤时间，在下一次缩圈前预留转向和避障距离。'
         : reason === '撞机'
           ? '检查交会前 0.5 秒的相对航向，提前向侧后方脱离，并在接触前使用护盾。'
           : lock > life * 0.1
-            ? '对比边界和陨石附近的航向，尝试提早一个转弯半径避让。'
+            ? cfg.ruleset >= 11
+              ? '检查受阻方向，提前横移绕过舱壁或击破薄弱段。'
+              : '对比边界和陨石附近的航向，尝试提早一个转弯半径避让。'
             : p.shots && p.hits / p.shots < 0.3
               ? '普通弹命中率低于 30%。用目标速度预瞄，分散三发子弹的射击时间。'
               : full > life * 0.5

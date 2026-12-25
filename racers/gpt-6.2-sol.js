@@ -1,153 +1,145 @@
 "use strict";
-const C=Math.cos,S=Math.sin,A=Math.atan2,H=Math.hypot,P=Math.PI;
-const clip=(x,l,h)=>Math.max(l,Math.min(h,x)),wrap=x=>A(S(x),C(x));
-let side=1,mark;
-function steer(a,w,h){
- let d=wrap(h-a),b=w-Math.sign(w)*1.8;
- return clip((d*29-(w*b>0?b*.8:0))/5.2,-1,1);
-}
-function ray(x,y,u,v,cx,cy,r){
- let dx=cx-x,dy=cy-y,m=dx*u+dy*v,z=r*r-(dx*v-dy*u)**2;
- if(z<=0)return Infinity;
- let t=m-Math.sqrt(z);
- return t>1e-5?t:Infinity;
-}
 function decide(s){
- const p=s.me,n=s.t+1,E=s.enemies,R=s.rocks;
- const held=p.item,ready=held&&n-p.pickedAt>=20&&!p.recallAt,sh=(p.buffs.shield||0)-n;
- const V=p.buffs.boost>n?168:112;
- function track(q,k){
-  let t=k/40,v=(q.buffs.boost>s.t+k?168:112)*(q.crash?.73:.97);
-  let a=q.a+q.omega*.097*(1-Math.exp(-t/.17));
-  return {x:clip(q.x+(C(a)*v+q.kickX*.57)*t,24,1176),y:clip(q.y+(S(a)*v+q.kickY*.57)*t,24,736)};
- }
- let q=null,g=null,rank=-Infinity,danger=0;
- for(const e of E){
-  let dx=e.x-p.x,dy=e.y-p.y,d=H(dx,dy),a=A(dy,dx),f=Math.abs(wrap(a-p.a));
-  let val=-d*.10-f*9+(100-e.hp)*.25-(e.buffs.shield>n+d/10.5?65:0);
-  if(val>rank){rank=val;q=e}
-  if(d<225&&e.slots)
-   danger=Math.max(danger,clip(1-Math.abs(wrap(a+P-e.a))/(.09+33/Math.max(30,d)),0,1)*(1-d/250));
- }
- let heading=p.a,task="巡航",dest=null,work=null,bank=null;
- if(q){
-  let d=H(q.x-p.x,q.y-p.y);g=track(q,Math.max(2,d/10.5-2));
-  heading=A(g.y-p.y,g.x-p.x);task="追击";
- }
- let prize=0;
- for(const r of s.drops){
-  let d=H(r.x-p.x,r.y-p.y),score=220-d-(held?75:0);
-  if(d/2<r.end-n&&score>prize){dest=r;prize=score}
- }
- if(dest){heading=A(dest.y-p.y,dest.x-p.x);task="抢补给"}
- else if(rank< -38){
-  let z=Infinity;
-  for(const r of R)if(!r.big){
-   let d=H(r.x-p.x,r.y-p.y),a=A(r.y-p.y,r.x-p.x),v=d+60*r.hp+45*Math.abs(wrap(a-p.a));
-   if(d<275&&v<z){work=r;z=v;heading=a;task="碎石"}
-  }
- }
- const N=16,balls=[];
- for(const b of s.balls){
-  if(H(b.x-p.x,b.y-p.y)>225)continue;
-  let x=b.x,y=b.y,u=b.vx/40,v=b.vy/40,own=b.owner===p.id&&!b.bounce,pts=[];
-  for(let i=1;i<=N&&s.t+i<b.end;i++){
-   let xx=x+u,yy=y+v;
-   if(xx<4||xx>1196){xx=clip(xx,4,1196);u=-u;own=false}
-   if(yy<4||yy>756){yy=clip(yy,4,756);v=-v;own=false}
-   x=xx;y=yy;pts[i]=!own?[x,y]:null;
-  }
-  balls.push(pts);if(balls.length>=24)break;
- }
- const near=E.filter(e=>H(e.x-p.x,e.y-p.y)<180);
- const frames=Array.from({length:N+1},(_,i)=>near.map(e=>track(e,i)));
- let best=-1e9,out,avoid,threat;
- for(const turn of [steer(p.a,p.omega,heading),-1,1,0,-.52,.52]){
-  for(const brake of [false,true]){
-   let x=p.x,y=p.y,a=p.a,w=p.omega,cost=0,risk=0,first;
-   for(let i=1;i<=N;i++){
-    let t=i<=7?turn:steer(a,w,danger>.24?heading+Math.sign(turn||side)*.49:heading);
-    w+=clip(t*5.2-w,-1.8,1.8);a+=w/40;
-    x+=(C(a)*V*(brake?.68:1)+p.kickX*.85**(i-1))/40;
-    y+=(S(a)*V*(brake?.68:1)+p.kickY*.85**(i-1))/40;
-    if(i===1)first={x,y,a};
-    let margin=Math.min(x-24,1176-x,y-24,736-y);
-    for(const r of R)margin=Math.min(margin,H(x-r.x-r.vx*i/40,y-r.y-r.vy*i/40)-r.r-24);
-    cost+=Math.max(0,12-margin)*.17;
-    for(let j=0;j<near.length;j++){
-     let e=near[j],f=frames[i][j],d=H(x-f.x,y-f.y);
-     if(sh<i||e.buffs.shield>=n+i-1)risk+=Math.max(0,37-d)*(d<24?6:1.2);
-     else if(d<24)cost-=8;
-    }
-    if(sh<i)for(const b of balls){
-     let f=b[i];if(f)risk+=Math.max(0,29-H(x-f[0],y-f[1]))*1.7
-    }
-   }
-   let goal=work||dest||g,progress=goal?H(p.x-goal.x,p.y-goal.y)-H(x-goal.x,y-goal.y):0;
-   let score=progress*.19-11*Math.abs(wrap(a-heading))-cost-risk-(brake?2:0)
-    +danger*(11*Math.abs(turn)+3*turn*side);
-   if(score>best){best=score;out={turn,brake,first};avoid=risk>5;threat=risk>12}
-  }
- }
- let {turn,brake,first}=out;
- if(Math.abs(turn)>.65)side=Math.sign(turn);
- if(avoid)task="闪避";
- let use=false;
- if(ready&&held==="shield"&&sh<8&&(threat||danger>.44||near.some(e=>H(e.x-first.x,e.y-first.y)<36)))use=true;
- if(ready&&held==="rewind"&&n>=120&&s.back&&sh<=6&&(threat||danger>.48)){
-  use=E.every(e=>H(e.x-s.back.x,e.y-s.back.y)>90);
-  if(use)mark=s.back;
- }
- if(ready&&held==="boost"&&sh<=0&&!avoid&&dest&&H(dest.x-p.x,dest.y-p.y)>100)use=true;
- if(p.recallAt===n&&mark)first=mark;
- let {x,y,a}=first;
- function trace(angle,laser){
-  let u=C(angle),v=S(angle),xx=x+(laser?0:23*C(a)),yy=y+(laser?0:23*S(a)),range=laser?1680:500,done=0;
-  let firstRock=null;
-  for(let j=0;j<(laser?4:2);j++){
-   let wx=((u>0?1200:0)-xx)/u,wy=((v>0?760:0)-yy)/v;
-   let t=Math.min(wx,wy,range),hit=null,stone=null;
-   for(const e of s.planes){
-    if(e.death||(!j&&e.id===p.id))continue;
-    let lead=(done+Math.max(0,(e.x-xx)*u+(e.y-yy)*v))/10.5;
-    let f=e.id===p.id?{x,y}:track(e,laser?1:1+lead);
-    let h=ray(xx,yy,u,v,f.x,f.y,laser?21:17);
-    if(h<t){t=h;hit=e}
-   }
-   for(const r of R){
-    let k=laser?1:1+(done+H(r.x-xx,r.y-yy)-r.r)/10.5;
-    let rx=r.x+r.vx*k/40,ry=r.y+r.vy*k/40,rad=r.r+(laser?0:4);
-    let h=ray(xx,yy,u,v,rx,ry,rad);
-    if(h<t){t=h;stone={r,rx,ry,rad};hit=null}
-   }
-   if(hit)return {hit,firstRock,steps:laser?1:(done+t)/10.5};
-   if(t>=range)break;
-   xx+=u*t;yy+=v*t;range-=t;done+=t;
-   if(stone){
-    let {r,rx,ry,rad}=stone;
-    if(!j)firstRock=r;
-    if(!r.big&&r.hp<=(laser?2:1))return {firstRock};
-    let nx=(xx-rx)/rad,ny=(yy-ry)/rad,m=2*(u*nx+v*ny);
-    u-=m*nx;v-=m*ny;
-   }else{
-    if(wx<=wy)u=-u;
-    if(wy<=wx)v=-v;
-   }
-  }
-  return {firstRock};
- }
- const good=f=>f.hit&&f.hit.id!==p.id&&!(f.hit.buffs.shield>n+f.steps-1);
- let fire=false;
- if(p.fireWait<=1&&(p.slots||p.reload===1)){
-  let f=trace(a,false);
-  fire=!!(good(f)||(!f.hit&&work&&f.firstRock===work&&(work.hp===1||p.slots>=2||!q)));
-  if(fire&&good(f)&&f.firstRock){bank={rock:f.firstRock.id,target:f.hit.id};task="反弹"}
- }
- if(ready&&held==="laser"&&sh<5){let f=trace(a,true);use=!!(good(f)||(!f.hit&&work&&work.hp<=2&&f.firstRock===work))}
- if(ready&&held==="spread"&&sh<5&&q&&H(q.x-p.x,q.y-p.y)<220){
-  let hits=0;
-  for(let i=-2;i<=2;i++)if(good(trace(a+i*P/16,false)))hits++;
-  use=hits>=2||(hits===1&&q.hp<=10);
- }
- return bank?{turn,brake,fire,use,task,bank}:{turn,brake,fire,use,task};
+const p=s.me,z=s.zone,E=s.enemies,W=s.walls,n=s.t+1,H=Math.hypot,C=(v,l,h)=>Math.max(l,Math.min(h,v)),A=(a)=>Math.atan2(Math.sin(a),Math.cos(a));
+const ready=p.item&&n-p.pickedAt>=20&&!p.recallAt,sh=p.buffs.shield>n;
+const out=(x,y)=>z.closed||x<z.left||x>z.right||y<z.top||y>z.bottom;
+function ray(x,y,u,v,L,r){
+let d=L,k=0,w=null;
+for(const b of W){
+let a=-1e9,f=1e9,c=a,g=f,l=b.x-r,h=b.y-r;
+if(Math.abs(u)>1e-8){a=(l-x)/u;f=(l+b.width+2*r-x)/u;if(a>f)[a,f]=[f,a]}else if(x<=l||x>=l+b.width+2*r)continue;
+if(Math.abs(v)>1e-8){c=(h-y)/v;g=(h+b.height+2*r-y)/v;if(c>g)[c,g]=[g,c]}else if(y<=h||y>=h+b.height+2*r)continue;
+const t=Math.max(a,c,0);
+if(t<d&&Math.min(f,g)>t+1e-8){d=t;k=Math.abs(a-c)<1e-7?3:a>c?1:2;w=b}
+}
+return {d,k,w}
+}
+let q=null,qs=1e9,gx=600,gy=380,g=1e9;
+for(const e of E){
+const d=H(e.x-p.x,e.y-p.y),j=d+e.hp*.75+((e.buffs.shield||0)>n+8?90:0);
+if(j<qs){qs=j;q=e}
+}
+const pad=z.moving?50:26,l=Math.min(600,z.left+pad),r=Math.max(600,z.right-pad),t=Math.min(380,z.top+pad),b=Math.max(380,z.bottom-pad);
+gx=C(p.x,l,r);gy=C(p.y,t,b);
+let urgent=!z.closed&&H(gx-p.x,gy-p.y)>3,loot=false;
+if(!urgent&&q){
+const x=q.x-p.x,y=q.y-p.y,d=H(x,y)||1,f=C((d-(E.length>1?265:190))/135,-1,1),j=(Math.floor(s.t/97)%2?.73:-.73);
+gx=C(p.x+145*(x*f-y*j)/d,l,r);gy=C(p.y+145*(y*f+x*j)/d,t,b);
+}
+if(z.closed&&q){gx=(p.x+q.x)/2;gy=(p.y+q.y)/2}
+for(const a of s.drops){
+const d=H(a.x-p.x,a.y-p.y),j=d+(a.kind==="shield"?-55:a.kind==="laser"?-30:0);
+if(j>=g||d> (urgent?105:390)||n+d*.45>=a.end||out(a.x,a.y))continue;
+if(E.some(e=>H(e.x-a.x,e.y-a.y)+35<d))continue;
+g=j;gx=a.x;gy=a.y;loot=true
+}
+let dx=gx-p.x,dy=gy-p.y,D=H(dx,dy);
+if(D>10&&ray(p.x,p.y,dx/D,dy/D,D,24).w){
+let best=1e9;
+for(const w of W)for(let i=0;i<4;i++){
+const x=w.x+(i&1?w.width+28:-28),y=w.y+(i&2?w.height+28:-28),u=x-p.x,v=y-p.y,d=H(u,v);
+if(x<24||x>1176||y<24||y>736||d<5||ray(p.x,p.y,u/d,v/d,d,24).w)continue;
+const j=d+H(x-gx,y-gy);
+if(j<best){best=j;dx=u;dy=v}
+}
+}
+const speed=(p.buffs.boost>n?168:112)*(out(p.x,p.y)?.5:1);
+const balls=[];
+for(const a of s.balls){
+if(a.end<=n||H(a.x-p.x,a.y-p.y)>290)continue;
+const d=H(a.vx,a.vy)||420,u=a.vx/d,v=a.vy/d,h=ray(a.x,a.y,u,v,d*.48,4);
+if(a.owner!==p.id||a.bounce||h.w)balls.push([a,h.d/d,h.k]);
+}
+function step(x,y,u,v,m,j){
+const a=m*speed-u,b=j*speed-v,f=Math.min(1,speed/10/(H(a,b)||1));
+u+=a*f;v+=b*f;
+const k=Math.max(1,H(u,v)/speed);
+let X=C(x+u/k/40,24,1176),Y=C(y+v/k/40,24,736);
+for(const w of W){
+const l=w.x-24,r=w.x+w.width+24,t=w.y-24,b=w.y+w.height+24;
+if(y>t+1e-7&&y<b-1e-7){if(x<=l+1e-7&&X>l)X=l;if(x>=r-1e-7&&X<r)X=r}
+if(X>l+1e-7&&X<r-1e-7){if(y<=t+1e-7&&Y>t)Y=t;if(y>=b-1e-7&&Y<b)Y=b}
+}
+return [X,Y,(X-x)*40,(Y-y)*40]
+}
+let mx=0,my=0,risk=0,best=-1e9;
+const ang=Math.atan2(dy,dx),len=H(dx,dy)||1;
+for(let i=0;i<=12;i++){
+const a=ang+i*Math.PI/6,m=i===12?0:Math.cos(a),j=i===12?0:Math.sin(a);
+let x=p.x,y=p.y,u=p.vx,v=p.vy,pen=0,hit=0;
+for(let k=1;k<=18;k++){
+[x,y,u,v]=step(x,y,u,v,m,j);
+if(k%3!==1)continue;
+const T=k/40;
+for(const [b,h,f] of balls){
+if(b.end<=s.t+k)continue;
+const R=Math.max(0,T-h),d=H(b.x+b.vx*(T-(f&1?2*R:0))-x,b.y+b.vy*(T-(f&2?2*R:0))-y);
+pen+=Math.max(0,34-d)*.95;if(k<=10&&d<24)hit+=b.damage
+}
+for(const e of E){
+const X=e.x+e.vx*T-x,Y=e.y+e.vy*T-y,d=H(X,Y);
+pen+=Math.max(0,53-d)*2;
+if(k<=10&&d<30)hit+=100;
+if(d<245&&e.slots&&Math.abs(A(Math.atan2(-Y,-X)-e.a))<.19)pen+=2.5
+}
+if(out(x,y))pen+=z.closed?0:2
+}
+const score=((x-p.x)*dx+(y-p.y)*dy)/len*(urgent?1.6:1)-pen*(sh?.16:1)-H(m,j)*Math.max(0,10-len);
+if(score>best){best=score;mx=m;my=j;risk=hit}
+}
+const [x,y]=step(p.x,p.y,p.vx,p.vy,mx,my);
+let aim=p.a,target=0,range=0,wall=null;
+if(q){
+let X=q.x+q.vx/40,Y=q.y+q.vy/40;
+for(let i=0;i<3;i++){
+const f=C((H(X-x,Y-y)-23)/420,0,1.5);
+X=C(q.x+q.vx*f,24,1176);Y=C(q.y+q.vy*f,24,736)
+}
+aim=Math.atan2(Y-y,X-x);range=H(X-x,Y-y);
+const h=ray(x,y,Math.cos(aim),Math.sin(aim),range,4);
+target=h.w?0:1;
+if(h.w&&h.w.type==="panel"&&h.d>34&&h.d<230&&(urgent||p.blockedTicks>4||p.slots>=2)){wall=h.w;target=2}
+if(h.w&&target===0&&range<460){
+const w=h.w;
+for(let i=0;i<4&&!target;i++){
+const f=i<2?w.x+(i?w.width+4:-4):w.y+(i===3?w.height+4:-4);
+const a=Math.atan2(i<2?Y-y:2*f-Y-y,i<2?2*f-X-x:X-x),u=Math.cos(a),v=Math.sin(a),h=ray(x,y,u,v,570,4);
+if(h.w!==w||w.hp===1||h.d<48||h.k!==(i<2?1:2))continue;
+const U=i<2?-u:u,V=i<2?v:-v,L=(X-x-u*h.d)*U+(Y-y-v*h.d)*V;
+if(L>25&&h.d+L<570&&!ray(x+u*h.d+U*.001,y+v*h.d+V*.001,U,V,L,4).w){aim=a;target=3;range=h.d+L}
+}
+}
+}
+const err=A(aim-p.a),turn=C(err*8-p.omega*.15,-1,1),a=p.a+(p.omega+C(turn*5.2-p.omega,-1.8,1.8))/40;
+const u=Math.cos(a),v=Math.sin(a),d=q?H(q.x-x,q.y-y):999;
+let fire=!!target&&p.fireWait<=1&&(p.slots>0||p.reload===1)&&Math.abs(A(aim-a))<Math.min(.28,(target===3?9:15)/Math.max(30,range-23));
+const h=ray(x,y,u,v,Math.max(43,range-12),4);
+if(target===1&&(h.w||q.buffs.shield>n+range/10.5)||target===2&&(h.w!==wall||h.d<34)||target===3&&(!h.w||h.d<43))fire=false;
+let use=false;
+if(ready)switch(p.item){
+case "shield":use=!sh&&(risk>0||d<40||z.closed&&p.hp<=2||out(x,y)&&p.hp<=2);break;
+case "boost":use=!sh&&(urgent||loot&&g>50||risk>0||d<145);break;
+case "laser":{
+let X=x,Y=y,U=u,V=v,L=1680;
+for(let i=0;i<4&&L>0;i++){
+const B=U>0?(1200-X)/U:U<0?-X/U:1e9,F=V>0?(760-Y)/V:V<0?-Y/V:1e9,h=ray(X,Y,U,V,Math.min(L,B,F),0);
+let e0=null,J=h.d;
+for(const e of s.planes){
+if(e.death||!i&&e.id===p.id)continue;
+const R=e.x+e.vx/40-X,S=e.y+e.vy/40-Y,K=R*U+S*V,M=R*V-S*U;
+if(Math.abs(M)>=20||K<0)continue;
+const j=K-Math.sqrt(400-M*M);
+if(j<J){J=j;e0=e}
+}
+if(e0){use=e0.id!==p.id&&!(e0.buffs.shield>n)&&(!sh||!risk);break}
+if(h.w&&h.w.hp!==null&&h.w.hp<=2)break;
+const k=h.w?h.k:B<F?1:2;
+X+=U*h.d;Y+=V*h.d;L-=h.d;
+if(k&1)U=-U;if(k&2)V=-V;X+=U*.001;Y+=V*.001
+}
+break}
+case "spread":use=(!sh||!risk)&&d<155&&target===1&&Math.abs(A(aim-a))<.24;break;
+case "rewind":use=!!s.back&&!sh&&n>=120&&(urgent||risk>0)&&!out(s.back.x,s.back.y)&&E.every(e=>H(e.x-s.back.x,e.y-s.back.y)>85)&&H(s.back.x-x,s.back.y-y)>105
+}
+return {turn,move:{x:mx,y:my},fire:!!fire,use:!!use}
 }

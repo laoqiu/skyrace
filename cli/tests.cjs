@@ -137,6 +137,16 @@ test('model slots use the same revision flow with or without a generation endpoi
     assert.equal(store.activeBot(retired), undefined);
     for (const m of added) {
       const row = store.bots().find((b) => b.name === m.name);
+      if (m.pending) {
+        assert.equal(row.revision, 0);
+        assert.equal(row.code, null);
+        assert(!store.roster().some((p) => p.id === row.id));
+        store.save(row.id, 0, { name: m.name, provider: m.provider, code: first });
+        assert.equal(store.player(row.id).revision, 1);
+        assert(store.roster().some((p) => p.id === row.id));
+        assert.equal(store.revision(row.id, 1).code, first);
+        continue;
+      }
       assert.equal(row.revision, 1);
       assert(store.roster().some((p) => p.id === row.id));
       assert.equal(

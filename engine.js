@@ -1,6 +1,7 @@
 // Pure simulation. Every frame depends only on the seed, strategies and recorded controls.
 (function (root) {
   'use strict';
+  const Station = typeof module !== 'undefined' ? require('./station.js') : root.SkyStation;
   const W = 1200,
     H = 760,
     FPS = 40,
@@ -42,7 +43,8 @@
     LOCK_TICKS = 16,
     RESET_TICKS = 24;
   const rules = Object.freeze({
-    version: 10,
+    version: 11,
+    dropInterval: 4 * FPS,
     zoneInterval: 30 * FPS,
     zoneDuration: 5 * FPS,
     zoneStages: 6,
@@ -106,20 +108,122 @@
     if (enter > length) return null;
     return { enter, face: surface(q, x + dx * enter, y + dy * enter).face };
   }
-  // One rock, one outgoing angle in radians. A moving rock must be supplied at contact time.
+  // Slab intersection against a wall expanded by the projectile's margin.
+  // At an exact corner the shot reverses both components.
+  function clipWall(q, x, y, dx, dy, length, margin) {
+    const left = q.x - margin,
+      right = q.x + q.width + margin,
+      top = q.y - margin,
+      bottom = q.y + q.height + margin;
+    if (Math.abs(dx) < 1e-12) dx = 0;
+    if (Math.abs(dy) < 1e-12) dy = 0;
+    if ((!dx && (x <= left || x >= right)) || (!dy && (y <= top || y >= bottom))) return null;
+    const tx = dx ? ((dx > 0 ? left : right) - x) / dx : -Infinity;
+    const ty = dy ? ((dy > 0 ? top : bottom) - y) / dy : -Infinity;
+    const endX = dx ? ((dx > 0 ? right : left) - x) / dx : Infinity;
+    const endY = dy ? ((dy > 0 ? bottom : top) - y) / dy : Infinity;
+    const enter = Math.max(tx, ty);
+    if (enter > length || Math.min(endX, endY) <= Math.max(0, enter) + 1e-9) return null;
+    const corner = Math.abs(tx - ty) < 1e-9;
+    const face = corner
+      ? { x: -dx / Math.hypot(dx, dy), y: -dy / Math.hypot(dx, dy) }
+      : tx > ty
+        ? { x: -Math.sign(dx), y: 0 }
+        : { x: 0, y: -Math.sign(dy) };
+    return { enter: Math.max(0, enter), face, corner };
+  }
+  function wallHit(walls, x, y, dx, dy, length, margin) {
+    let first = null;
+    for (const q of walls) {
+      if (q.hp === 0) continue;
+      const hit = clipWall(q, x, y, dx, dy, length, margin);
+      if (!hit) continue;
+      if (first && Math.abs(hit.enter - first.enter) < 1e-8) {
+        if (first.face.x !== hit.face.x || first.face.y !== hit.face.y) {
+          first.face = { x: -dx / Math.hypot(dx, dy), y: -dy / Math.hypot(dx, dy) };
+          first.corner = true;
+        }
+      } else if (!first || hit.enter < first.enter) first = { ...hit, q };
+    }
+    return first;
+  }
+  function moveStation(p, m, speed, walls) {
+    const x = p.x,
+      y = p.y;
+    let vx = Math.cos(p.a) * speed,
+      vy = Math.sin(p.a) * speed;
+    if (m.move) {
+      const scale = speed / Math.max(1, Math.hypot(m.move.x, m.move.y));
+      const dx = m.move.x * scale - p.vx,
+        dy = m.move.y * scale - p.vy;
+      const step = Math.min(1, speed / 10 / Math.hypot(dx, dy));
+      vx = p.vx + dx * step;
+      vy = p.vy + dy * step;
+      const limit = Math.max(1, Math.hypot(vx, vy) / speed);
+      vx /= limit;
+      vy /= limit;
+    }
+    const pad = rules.clearance;
+    p.x = clamp(x + vx / FPS, pad, W - pad);
+    p.y = clamp(y + vy / FPS, pad, H - pad);
+    // Sweep one axis at a time. Tangential movement along joined walls stays free.
+    for (const q of walls) {
+      if (y <= q.y - pad || y >= q.y + q.height + pad) continue;
+      if (x <= q.x - pad) p.x = Math.min(p.x, q.x - pad);
+      if (x >= q.x + q.width + pad) p.x = Math.max(p.x, q.x + q.width + pad);
+    }
+    for (const q of walls) {
+      if (p.x <= q.x - pad || p.x >= q.x + q.width + pad) continue;
+      if (y <= q.y - pad) p.y = Math.min(p.y, q.y - pad);
+      if (y >= q.y + q.height + pad) p.y = Math.max(p.y, q.y + q.height + pad);
+    }
+    snapPosition(p);
+    p.vx = snap((p.x - x) * FPS);
+    p.vy = snap((p.y - y) * FPS);
+    p.blocked = Math.abs(p.vx - vx) > 1e-5 || Math.abs(p.vy - vy) > 1e-5;
+    p.blockedTicks = p.blocked ? p.blockedTicks + 1 : 0;
+  }
+  function refreshDrop(state, rng) {
+    const { zone, planes, drops, t, walls } = state;
+    const w = zone.right - zone.left - 72,
+      h = zone.bottom - zone.top - 72;
+    if (drops.length >= 4 || w <= 0 || h <= 0) return;
+    for (let tries = 0; tries < 80; tries++) {
+      const spot = {
+        x: Math.round(zone.left + 36 + w * rng()),
+        y: Math.round(zone.top + 36 + h * rng()),
+      };
+      if (
+        walls.some(
+          (q) =>
+            spot.x > q.x - 36 &&
+            spot.x < q.x + q.width + 36 &&
+            spot.y > q.y - 36 &&
+            spot.y < q.y + q.height + 36,
+        ) ||
+        planes.some((p) => p.hp && dist(spot, p) < 90) ||
+        drops.some((d) => dist(spot, d) < 100)
+      )
+        continue;
+      const keys = Object.keys(skills);
+      drops.push({ ...spot, kind: keys[Math.floor(rng() * keys.length)], end: t + 16 * FPS });
+      return;
+    }
+  }
+
   function shotReflectionAngle(q, origin, angle, weapon = 'bullet') {
     const laser = weapon === 'laser';
     if (q.hp === 1 || q.hp === 0 || (laser && q.hp === 2)) return null;
     const dx = Math.cos(angle),
       dy = Math.sin(angle);
-    const hit = clipRock(q, origin.x, origin.y, dx, dy, Infinity, laser ? 0 : 4);
+    const hit = (q.width ? clipWall : clipRock)(q, origin.x, origin.y, dx, dy, Infinity, laser ? 0 : 4);
     if (!hit) return null;
     const v = reflect(hit.face, dx, dy);
     return Math.atan2(v.y, v.x);
   }
   // Trace against a single tick's geometry. All shooters see the same pre-damage scene.
   // A beam has one travel budget, even when it reflects several times.
-  function traceLaser(shooter, planes, rocks) {
+  function traceLaser(shooter, planes, rocks, walls = []) {
     let { x, y, a } = shooter,
       ux = Math.cos(a),
       uy = Math.sin(a);
@@ -143,6 +247,12 @@
         stone = q;
         normal = hit.face;
       }
+      const contact = wallHit(walls, x, y, ux, uy, distance, 0);
+      if (contact) {
+        distance = contact.enter;
+        stone = contact.q;
+        normal = contact.face;
+      }
       for (const p of planes) {
         if (!p.hp || (p === shooter && !bounces)) continue;
         const dx = p.x - x,
@@ -163,7 +273,7 @@
       if (target) return { points, contacts, target, bounces };
       if (stone) {
         contacts.push(stone);
-        if (!stone.big) {
+        if (stone.width ? stone.hp !== null : !stone.big) {
           const hp = (strength.get(stone) ?? stone.hp) - 2;
           if (hp <= 0) break;
           strength.set(stone, hp);
@@ -213,6 +323,9 @@
     );
   }
   function create(cfg) {
+    const station = (cfg.ruleset ?? rules.version) >= 11;
+    const layout = station ? Station.generate(cfg.seed, random, cfg.complexity) : null;
+    const starts = station ? Station.spawnPoints(cfg.team.length, cfg.rotation) : null;
     const shrinking = (cfg.ruleset ?? rules.version) >= 10;
     const modern = (cfg.ruleset ?? rules.version) >= 9;
     const legacy = cfg.ruleset === 5;
@@ -248,6 +361,7 @@
         x: 600 + 490 * Math.cos(a),
         y: 380 + 295 * Math.sin(a),
         a: a + Math.PI + 0.55,
+        ...(station ? { ...starts[i], vx: 0, vy: 0, blocked: false, blockedTicks: 0, panels: 0 } : {}),
         hp: 100,
         fireWait: 0,
         reload: 0,
@@ -287,6 +401,7 @@
       zone: shrinking ? zoneAt(0) : null,
       planes,
       rocks: [],
+      ...(station ? { walls: layout.walls, level: layout.level, complexity: layout.complexity } : {}),
       drops: [],
       balls: [],
       events: [],
@@ -346,7 +461,10 @@
       }
     }
     const bigCount = Math.floor(cfg.obstacles / 3);
-    for (let i = 0; i < cfg.obstacles; i++) spawn(i < bigCount);
+    if (!station) for (let i = 0; i < cfg.obstacles; i++) spawn(i < bigCount);
+    // Reuse static geometry between hits, without mutating an earlier replay frame.
+    let wallFrame;
+    if (station && cfg.loot) refreshDrop(state, lootRng);
     function frame() {
       const { t, planes, balls, rocks, drops, winner, done } = state;
       return {
@@ -354,6 +472,7 @@
         zone: state.zone,
         planes: planes.map((p) => ({ ...p, buffs: { ...p.buffs } })),
         balls: balls.map((b) => ({ ...b })),
+        ...(station ? { walls: (wallFrame ??= state.walls.map((q) => ({ ...q }))) } : {}),
         rocks: rocks.map((q) => ({ ...q })),
         drops: drops.slice(),
         winner,
@@ -698,7 +817,9 @@
         moveRock(q, t);
       }
       state.drops = state.drops.filter((d) => d.end > t);
-      if (t % rules.rockInterval === 0 && state.rocks.length < cfg.obstacles) spawn(false);
+      if (station) {
+        if (cfg.loot && t % rules.dropInterval === 0) refreshDrop(state, lootRng);
+      } else if (t % rules.rockInterval === 0 && state.rocks.length < cfg.obstacles) spawn(false);
       function hurt(p, n, killer, cause) {
         if (!p.hp) return;
         if (p.buffs.shield) {
@@ -732,6 +853,18 @@
         if (damage) hurt(p, damage, -1, '撞击');
       }
       function chip(q, n, owner) {
+        if (q.width) {
+          wallFrame = null;
+          q.hitAt = t;
+          if (q.hp === null) return;
+          q.hp = Math.max(0, q.hp - n);
+          if (!q.hp) {
+            effect('shatter', { x: q.x + q.width / 2, y: q.y + q.height / 2 }, owner);
+            planes[owner].panels++;
+            log('panel', owner, q.id);
+          }
+          return;
+        }
         q.flash = 5;
         if (q.big) return;
         q.hp = Math.max(0, q.hp - n);
@@ -847,6 +980,10 @@
           p.lock = 0;
           p.kickX = p.kickY = 0;
           brains[p.id] = {};
+          if (station) {
+            p.vx = p.vy = p.blockedTicks = 0;
+            p.blocked = false;
+          }
           constrain(p, true);
           if (shrinking) snapPosition(p);
           fx.push({ type: 'rewind', t, owner: p.id, ...from, tx: p.x, ty: p.y });
@@ -859,16 +996,19 @@
           p.a += p.omega / FPS;
           const speed =
             (p.buffs.boost ? 168 : 112) *
-            ((manual || cfg.competition) && m.brake ? 0.68 : 1) *
+            ((manual || cfg.competition) && (!station || !m.move) && m.brake ? 0.68 : 1) *
             (outside(p, zone) ? rules.zoneSpeed : 1);
           const x = p.x,
             y = p.y;
-          p.x += (Math.cos(p.a) * speed + p.kickX) / FPS;
-          p.y += (Math.sin(p.a) * speed + p.kickY) / FPS;
-          p.kickX *= 0.92;
-          p.kickY *= 0.92;
-          constrain(p);
-          if (shrinking) snapPosition(p);
+          if (station) moveStation(p, m, speed, state.walls);
+          else {
+            p.x += (Math.cos(p.a) * speed + p.kickX) / FPS;
+            p.y += (Math.sin(p.a) * speed + p.kickY) / FPS;
+            p.kickX *= 0.92;
+            p.kickY *= 0.92;
+            constrain(p);
+            if (shrinking) snapPosition(p);
+          }
           p.path += Math.hypot(p.x - x, p.y - y);
         }
         if (!p.hp) continue;
@@ -930,7 +1070,9 @@
             m.bank &&
             !manual &&
             (!cfg.competition ||
-              (state.rocks.some((r) => r.id === m.bank.rock) &&
+              ((station
+                ? state.walls.some((w) => w.id === m.bank.wall)
+                : state.rocks.some((r) => r.id === m.bank.rock)) &&
                 live.some((q) => q.id === m.bank.target && q !== p)))
           ) {
             b.plan = m.bank;
@@ -985,7 +1127,7 @@
               constrain(q);
             }
       if (modern && beams.length) {
-        const paths = beams.map((p) => traceLaser(p, live, state.rocks));
+        const paths = beams.map((p) => traceLaser(p, live, state.rocks, state.walls));
         for (const [i, { points, contacts, target, bounces }] of paths.entries()) {
           const p = beams[i];
           fx.push({
@@ -1066,25 +1208,50 @@
           b.y = clamp(b.y, 4, H - 4);
           ricochet = true;
         }
-        for (const q of state.rocks) {
-          if (q.hp === 0 || Math.abs(b.x - q.x) > q.r + 17 || Math.abs(b.y - q.y) > q.r + 17) continue;
-          const hit = clipRock(q, b.x - dx, b.y - dy, dx, dy, 1, 4);
-          if (!hit) continue;
-          chip(q, 1, b.owner);
-          if (q.hp === 0) return false;
-          if (!b.bounce && b.plan) b.correctRock = b.plan.rock === q.id;
-          const n = hit.face,
-            v = reflect(n, b.vx, b.vy);
-          b.x -= dx * (1 - hit.enter);
-          b.y -= dy * (1 - hit.enter);
-          const push = Math.max(0, q.r + 4 - (b.x - q.x) * n.x - (b.y - q.y) * n.y) + 0.01;
-          b.x += push * n.x + ((1 - hit.enter) * v.x) / FPS;
-          b.y += push * n.y + ((1 - hit.enter) * v.y) / FPS;
-          b.vx = v.x;
-          b.vy = v.y;
-          ricochet = true;
-          break;
-        }
+        if (station) {
+          const x = b.x - dx,
+            y = b.y - dy;
+          const hit = wallHit(state.walls, x, y, dx, dy, 1, 4);
+          if (hit) {
+            chip(hit.q, 1, b.owner);
+            if (hit.q.hp === 0) return false;
+            if (!b.bounce && b.plan) b.correctWall = b.plan.wall === hit.q.id;
+            const v = reflect(hit.face, b.vx, b.vy);
+            b.vx = v.x;
+            b.vy = v.y;
+            // A muzzle 23 units ahead can already overlap the 4-unit margin.
+            const q = hit.q,
+              n = hit.face;
+            let hx = x + dx * hit.enter,
+              hy = y + dy * hit.enter;
+            if (!hit.enter) {
+              if (n.x) hx = n.x < 0 ? q.x - 4 : q.x + q.width + 4;
+              if (n.y) hy = n.y < 0 ? q.y - 4 : q.y + q.height + 4;
+            }
+            b.x = hx + ((1 - hit.enter) * v.x) / FPS;
+            b.y = hy + ((1 - hit.enter) * v.y) / FPS;
+            ricochet = true;
+          }
+        } else
+          for (const q of state.rocks) {
+            if (q.hp === 0 || Math.abs(b.x - q.x) > q.r + 17 || Math.abs(b.y - q.y) > q.r + 17) continue;
+            const hit = clipRock(q, b.x - dx, b.y - dy, dx, dy, 1, 4);
+            if (!hit) continue;
+            chip(q, 1, b.owner);
+            if (q.hp === 0) return false;
+            if (!b.bounce && b.plan) b.correctRock = b.plan.rock === q.id;
+            const n = hit.face,
+              v = reflect(n, b.vx, b.vy);
+            b.x -= dx * (1 - hit.enter);
+            b.y -= dy * (1 - hit.enter);
+            const push = Math.max(0, q.r + 4 - (b.x - q.x) * n.x - (b.y - q.y) * n.y) + 0.01;
+            b.x += push * n.x + ((1 - hit.enter) * v.x) / FPS;
+            b.y += push * n.y + ((1 - hit.enter) * v.y) / FPS;
+            b.vx = v.x;
+            b.vy = v.y;
+            ricochet = true;
+            break;
+          }
         if (ricochet) {
           b.bounce++;
           effect('ping', b, b.owner);
@@ -1094,7 +1261,7 @@
             if (b.owner !== p.id && !p.buffs.shield) {
               if (b.spread) planes[b.owner].pelletHits++;
               else planes[b.owner].hits++;
-              if (b.correctRock && b.bounce === 1 && b.plan.target === p.id) {
+              if ((b.correctRock || b.correctWall) && b.bounce === 1 && b.plan.target === p.id) {
                 planes[b.owner].bankHits++;
                 log('bankHit', b.owner, b.id, p.id);
               }
@@ -1110,6 +1277,7 @@
           }
         return true;
       });
+      if (station && !wallFrame) state.walls = state.walls.filter((q) => q.hp !== 0);
       state.rocks = state.rocks.filter((q) => q.hp !== 0);
       // Check exposure after movement, including rewind and obstacle corrections.
       // Resolve the whole step before selecting a survivor, even on simultaneous eliminations.
@@ -1139,6 +1307,7 @@
     zoneAt,
     outside,
     reloadLabel,
+    generateStation: (seed, level) => Station.generate(seed, random, level),
     create,
     ...(replayOnly ? {} : { pilots }),
     skills,
@@ -1155,7 +1324,7 @@
       : {
           ...api,
           traceLaser,
-          reflectionSource: [surface, reflect, clipRock, shotReflectionAngle].join('\n'),
+          reflectionSource: [surface, reflect, clipRock, clipWall, shotReflectionAngle].join('\n'),
         };
   else root.Sky = api;
 })(globalThis);

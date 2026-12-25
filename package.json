@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node platform/server.cjs",
-    "test": "node check.cjs && node --test --test-concurrency=1 platform/tests.cjs cli/tests.cjs",
+    "test": "node check.cjs && node --test --test-concurrency=1 station-check.cjs platform/tests.cjs cli/tests.cjs",
     "legacy": "node server.cjs",
     "build": "npm --prefix web run build",
     "acceptance": "node platform/acceptance.cjs",

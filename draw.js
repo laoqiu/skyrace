@@ -48,6 +48,62 @@ function createArt(air, Sky = globalThis.Sky) {
     c.shadowColor = color;
     c.shadowBlur = size;
   }
+  // Local x follows the long side. Damage only extends the original split.
+  function crack(q, length) {
+    const gen = random(q.id * 7919 + 543);
+    const start = length * (0.22 + gen() * 0.12);
+    const points = [start, 10];
+    const count = q.hp === 2 ? 5 : 10;
+    for (let j = 1; j <= count; j++) {
+      const x = j <= 5 ? start + ((length * 0.58 - start) * j) / 5 : length * (0.58 + (j - 5) * 0.077);
+      points.push(x, 10 + (j % 2 ? 1 : -1) * (1.5 + gen() * 3));
+    }
+    c.save();
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    function split(points, w) {
+      c.save();
+      c.translate(0, 1.2);
+      path(points, '#e2e3e9', w + 0.5);
+      c.restore();
+      path(points, '#14141b', w);
+    }
+    if (q.hp === 1) {
+      split([points[6], points[7], points[6] - 6, 15, points[6] - 5, 19], 1.8);
+      split([points[12], points[13], points[12] - 5, 4, points[12] + 1, 1], 2);
+      split([points[18], points[19], points[18] + 8, 17, points[18] + 7, 19], 1.6);
+    }
+    split(points, q.hp === 2 ? 2.8 : 4.2);
+    c.restore();
+  }
+  function wall(q, t, mini = false) {
+    const soft = q.hp !== null,
+      lit = t - q.hitAt < 5;
+    const horizontal = q.width > q.height;
+    const length = Math.max(q.width, q.height);
+    c.save();
+    c.translate(q.x + (horizontal ? 0 : q.width), q.y);
+    if (!horizontal) c.rotate(Math.PI / 2);
+    c.fillStyle = mini ? (soft ? '#aaaab6' : '#65656f') : lit ? '#f9f9fc' : '#a4a4af';
+    c.fillRect(0, 0, length, 20);
+    if (!mini) {
+      c.fillStyle = soft ? '#33343d' : '#83838e';
+      c.fillRect(0, 2, length, 16);
+      if (soft) {
+        c.fillStyle = lit ? '#fff' : '#c4c4cf';
+        for (let x = 2; x <= length - 15; x += 12) {
+          path([x, 18, x + 9, 2, x + 15, 2, x + 6, 18], c.fillStyle);
+        }
+        if (q.hp < 3) crack(q, length);
+      } else {
+        c.fillStyle = lit ? '#eeeef2' : '#4a4b55';
+        const count = Math.floor(length / 18);
+        for (let j = 0; j < count; j++) c.fillRect(((j + 0.5) * length) / count - 2, 8, 4, 4);
+      }
+    }
+    c.restore();
+  }
+  // 外部空间暂时下架。保留陨石纹理、破损和旋转绘制，供旧回放及后续地图扩展复用。
   function rock(q, t) {
     c.save();
     c.translate(q.x, q.y);
@@ -165,12 +221,21 @@ function createArt(air, Sky = globalThis.Sky) {
     }
     c.rotate(a);
     c.lineJoin = 'round';
-    let heat = p.buffs.boost ? 2.4 : 1;
+    const moving = p.vx !== undefined;
+    const forward = moving ? p.vx * Math.cos(a) + p.vy * Math.sin(a) : 112;
+    const side = moving ? p.vy * Math.cos(a) - p.vx * Math.sin(a) : 0;
+    const heat = (p.buffs.boost ? 2.4 : 1) * clamp(forward / 112, 0, 1);
+    if (Math.abs(side) > 5) {
+      const k = -Math.sign(side);
+      path([-11, 15 * k, -7, (17 + Math.abs(side) * 0.08) * k, -4, 14 * k], col);
+    }
+    if (forward < -5)
+      for (const k of [-1, 1]) path([5, 6 * k, 9 - forward * 0.08, 8 * k, 2, 10 * k], col);
     for (const j of [-5, 5]) {
       glow(col);
       path([-16, j - 3, -22 - (8 + Math.sin(t * 2) * 4) * heat, j, -16, j + 3], col);
       glow(col, 0);
-      path([-16, j - 2, -26, j, -16, j + 2], '#fffbdc');
+      path([-16, j - 2, heat ? -26 : -22, j, -16, j + 2], '#fffbdc');
     }
     path(hull, '#0a0b10', 5);
     path(hull, '#ffffffe0', 2.4);
@@ -471,6 +536,7 @@ function createArt(air, Sky = globalThis.Sky) {
           5,
         );
     drawZone(f.zone);
+    for (const q of f.walls || []) wall(q, t);
     for (const q of f.rocks) rock(q, t);
     for (const d of f.drops) pickup(d.kind, d.x, d.y, t);
     for (let j = Math.max(0, t - Sky.rules.echoFade); j <= t; j++) {
@@ -530,6 +596,7 @@ function createArt(air, Sky = globalThis.Sky) {
     for (let j = 0; j < 1200; j += 120) path([j, 0, j, H], '#19191d', 2);
     for (let j = 0; j < 760; j += 120) path([0, j, W, j], '#19191d', 2);
     drawZone(frames[t].zone, true);
+    for (const q of frames[t].walls || []) wall(q, t, true);
     for (const q of frames[t].rocks) circle(q.x, q.y, q.r, q.big ? '#65656f' : '#43434a');
     for (const p of frames[t].planes) {
       const col = team[p.id].color;

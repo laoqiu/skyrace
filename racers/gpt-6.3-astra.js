@@ -1,229 +1,292 @@
-let strike=0,wait=0,lock=-1,orbit=1,last=[],focus,side=1,escape=0,mine=-1,until=0
+"use strict";
+let mem;
 function decide(s){
-let p=s.me,X=p.x,Y=p.y,A=p.a,W=p.omega,n=s.t+1,E=s.enemies,R=s.rocks,I=p.item,S=p.buffs.shield||0,H=S>n,B=p.buffs.boost>n,L=I=="laser",P=I=="spread",M=p.slots||+(p.reload<=1),F=M&&p.fireWait<2,
-{cos:c,sin:h,abs:b,min:m,max:g,hypot:d,atan2:a}=Math,u=x=>m(1,g(-1,x)),w=x=>a(h(x),c(x)),D=q=>d(q.x-X,q.y-Y),T=q=>a(q.y-Y,q.x-X),K=q=>b(w(T(q)-A)),z=1e6,G=A,Q,V,task="追击",danger=0
-for(let q of E){
-let r=D(q),o=last[q.id],f=b(w(T(q)+Math.PI-q.a)),t=g(1,(r-23)/10.5),j=q.a+u(q.omega*t/68)*.97,v=m(4.2,o?d(q.x-o.x,q.y-o.y):2.8),k=L?1:m(t,21),x=q.x-X+c(j)*v*k,y=q.y-Y+h(j)*v*k
-if(!L){
-k=m(26,g(1,(d(x,y)-25)/10.5))
-if(k>10&&b(q.omega)>3.8)v*=m(1,11/k)
-x=m(1176,g(24,q.x+c(j)*v*k))-X;y=m(736,g(24,q.y+h(j)*v*k))-Y
-}
-last[q.id]={x:q.x,y:q.y}
-q.f=f;q.r=r;q.v=v;q.t=t;q.j=a(y,x)
-let l=r+K(q)*19+q.hp*.55+(q.buffs.shield>n+t?350:0)-(focus==q.id?36:0)-f*25
-if(l<z)z=l,Q=q,G=q.j
-if(f<.5&&r<170&&(q.slots||q.reload<9||q.item=="spread"))danger++
-}
-if(!Q)return{turn:0}
-focus=Q.id
-let zone=s.zone,shrink=zone.closed?0:m(100,g(0,n%1200-1080)*.5)
-let left=m(545,zone.left+shrink),top=left*19/30
-let edge=(x,y)=>m(x-left,1200-left-x,y-top,760-top-y)
-let gap=1e6,threat=1e6,pack=E.length>1
-for(let q of E){
-q.dx=q.v*c(q.a);q.dy=q.v*h(q.a)
-q.hot=q.slots>0||q.reload<16||q.item=="spread"||q.item=="laser"
-q.cover=false
-for(let o of R){
-let x=o.x-X,y=o.y-Y,t=(x*(q.x-X)+y*(q.y-Y))/(q.r||1)
-if(t>0&&t<q.r&&x*x+y*y-t*t<o.r*o.r)q.cover=true
-}
-q.attack=!q.cover&&q.hot&&q.f<1.18||q.buffs.shield>n
-if(q.attack)threat=m(threat,q.r)
-gap=m(gap,q.r)
-}
-let ready=n-p.pickedAt>=20,armor=I=="shield"&&ready
-let crowd=E.filter(q=>q.r<270&&!q.cover).length
-let score=-1e8,prey
-for(let q of E){
-if(q.cover||q.buffs.shield>n+q.t||q.r>(L?940:430))continue
-let facing=q.f,opens=!q.hot||q.fireWait>4||facing>1.35
-let value=285-q.r+facing*27-K(q)*39+(opens?79:0)+(q.hp<=16*M?53:0)+(lock==q.id?35:0)
-if(value>score)prey=q,score=value
-}
-if(prey){
-let window=prey.f>1.19||!prey.hot||prey.fireWait>4||M==3&&prey.r>230
-let duel=!pack&&prey.r<284
-let snap=K(prey)<.55&&prey.r<215
-if(H||armor||L&&ready||P&&prey.r<139||M&&n>=wait&&(snap||crowd<=1&&(duel||window&&score>34&&threat>170)||prey.r<121&&M>1)){
-if(strike<=n||lock!=prey.id){
-strike=n+m(39,Math.ceil(K(prey)*8)+13)
-wait=strike+(pack?35:10)
-lock=prey.id
-}
-}
-}
-let target=E.find(q=>q.id==lock)
-let attack=target&&strike>n&&(M||P||L||H||armor)&&!target.cover&&!(target.buffs.shield>n+target.t)
-if(attack)Q=target,G=Q.j,focus=Q.id
-let r=Q.r,run=!H&&!armor&&(gap<73||threat<(pack?273:199)||pack&&gap<208||gap<195&&M==0)
-if(run)escape=n+10
-let hold=pack&&!armor&&!H&&!L&&gap<420
-if(run||!H&&escape>n||hold||edge(X,Y)<35){
-let best=-1e9,reach=zone.stage>=5?90:170
-for(let i=0;i<20;i++){
-let j=i*.314159,k=X+c(j)*reach,l=Y+h(j)*reach,score=-b(w(j-A))*27-b(w(j-side))*17
-score-=g(0,64-edge(k,l))*1.8
-score-=g(0,90-m(k,l,1200-k,760-l))*.94
-for(let q of E){
-let distance=d(k-q.x-21*q.dx,l-q.y-21*q.dy)
-let ideal=(pack?348:236)+(q.attack?58:0)-(H||armor?196:0)
-score-=g(0,ideal-distance)*(q.attack?1.6:.81)
-if(q.attack&&q.r<350){
-score+=b(h(j-T(q)))*g(0,298-q.r)*1.18
-score-=g(0,118-d(X+c(j)*61-q.x,Y+h(j)*61-q.y))
-}
-}
-for(let q of R){
-let dx=q.x-X,dy=q.y-Y,t=m(reach,g(0,c(j)*dx+h(j)*dy))
-score-=g(0,q.r+34-d(dx-t*c(j),dy-t*h(j)))*1.65
-if(D(q)<270&&threat<330){
-let ax=Q.x-k,ay=Q.y-l,len=d(ax,ay)||1,dist=((q.x-k)*ax+(q.y-l)*ay)/len
-if(dist>0&&dist<len&&b((q.x-k)*ay-(q.y-l)*ax)<(q.r+7)*len)score+=100
-}
-}
-if(!pack&&M&&Q.f>1)score+=c(j-Q.j)*94
-if(score>best)best=score,G=j
-}
-side=G;task="拉开"
-}
-if((!run||threat>200)&&!H&&(!I||I=="boost"||I=="rewind")&&gap>174){
-z=m(gap-38,440)
-for(let q of [...s.drops,...R])if(!q.big&&edge(q.x,q.y)>25&&(!q.hp||(M>=q.hp||q.id==mine&&n<until)&&gap>223&&D(q)>q.r+26)){
-let l=D(q)+K(q)*26+(q.hp?67:-48)
-for(let e of E)if(d(e.x-q.x,e.y-q.y)<172)l+=180
-if(l<z)z=l,V=q,G=T(q)+(q.hp>1?.65*q.r/D(q):0),task=q.hp?"碎石":"抢补给"
-}}
-if(!V&&!run&&(!pack||H||armor||L)&&edge(X,Y)>18&&(!Q.attack||r>248||L||H||armor||M>1&&r<134))G=Q.j,task="追击"
-if(!V&&pack&&gap>416&&task=="追击"&&!L&&!armor&&!H){
-G=T(Q)+(w(A-T(Q))>0?1:-1)*1.28
-if(edge(X+130*c(G),Y+130*h(G))<40)G=T(Q)
-task="绕飞"
-}
-if(attack&&(!V||V.hp&&r<218||L||H||armor)){
-G=Q.j;V=null;task="追击"
-}
-if(V&&V.hp&&V.id!=mine){mine=V.id;until=n+51}
-if(!V||!V.hp)mine=-1
-if(H&&r<110&&S>n+7)G=T(Q)+w(Q.j-T(Q))*1.5
-for(let q of R)if(q!=V&&D(q)<q.r+85&&r>100){
-let l=w(G-T(q)),k=Math.asin(m(.99,(q.r+29)/D(q)))
-if(b(l)<k)G=T(q)+(l<0?-k:k),task="避障"
-}
-if(!attack&&!H&&task=="追击"&&r<237&&r>93&&Q.f<.68&&(Q.slots||Q.reload<12)&&(!F||r>145)&&!L){
-let j=w(A-T(Q)),k=j<0?-1:1
-if(b(j)<.14)k=w(Q.a-T(Q)-Math.PI)>0?1:-1
-G=T(Q)+k*1.22;task="绕飞"
-}
-if(!H&&!armor&&!attack&&threat<193&&gap>56&&task=="拉开"){
-let hunter=E.find(q=>q.r==threat)
-let k=w(G-T(hunter))<0?-1:1
-if(b(w(A-T(hunter)))>2.85)k=orbit
-else orbit=k
-let j=T(hunter)+k*(1.94+.53*h(n*.15))
-if(edge(X+87*c(j),Y+87*h(j))>20&&R.every(q=>d(q.x-X-55*c(j),q.y-Y-55*h(j))>q.r+26))G=j
-}
-let near=E.filter(q=>q.r<238),rocks=R.filter(q=>D(q)<q.r+120),shots=[],risk=0
-for(let q of s.balls){
-if(shots.length>=9)break
-if(D(q)>302)continue
-let x=q.x,y=q.y,v=q.vx/40,j=q.vy/40,o=q.owner!=p.id||q.bounce,l=[],ok=false
-for(let i=1;i<=19&&s.t+i<q.end;i++){
-x+=v;y+=j
-if(x<4||x>1196)v=-v,x=m(1196,g(4,x)),o=true
-if(y<4||y>756)j=-j,y=m(756,g(4,y)),o=true
-for(let e of rocks){
-let f=x-e.x-i*e.vx/40,k=y-e.y-i*e.vy/40,t=f*f+k*k
-if(t<(e.r+4)**2&&f*v+k*j<0){
-let C=f*v+k*j,J=v*v+j*j||1,Z=m(1,(C+Math.sqrt(C*C+J*((e.r+4)**2-t)))/J)
-f-=v*Z;k-=j*Z
-C=2*(f*v+k*j)/(f*f+k*k||1)
-v-=C*f;j-=C*k;x-=Z*C*f;y-=Z*C*k;o=true;break
-}}
-if(o&&d(x-X,y-Y)<25+i*4.3)l[i]=[x,y],ok=true
-}
-if(ok)shots.push(l)
-}
-let best=1e9,turn=0,brake=false,e=w(G-A),aim=u((e-W*.019)*7.6)
-let horizon=shots.length?19:near.length?15:9
-let emergency=shots.length||gap<95
-for(let Z of (emergency?[2,-1,1,0,-.54,.54]:[2,-1,1,0]))for(let l of [false,true]){
-let f=Z==2?aim:Z,x=X,y=Y,j=A,t=W,v=(B?4.2:2.8)*(l?.68:1),cost=(l?.25:0)+(Z==2?0:.17),U=0,C=0,J=0,pen=[],lost=0
-for(let i=1;i<=horizon;i++){
-t+=1.8*u(((Z==2&&i>1?u((w(G-j)-t*.019)*7.6):f)*5.2-t)/1.8)
-j+=t/40
-let speed=zone.closed||x<zone.left||x>zone.right||y<zone.top||y>zone.bottom?v*.5:v
-x=m(1176,g(24,x+speed*c(j)));y=m(736,g(24,y+speed*h(j)))
-for(let q of rocks){
-let k=x-q.x-q.vx*i/40,o=y-q.y-q.vy*i/40,rr=q.r+24
-if(k*k+o*o<rr*rr){
-let scale=rr/(d(k,o)||1)-1
-x+=k*scale;y+=o*scale
-}
-}
-if(S>s.t+i)continue
-for(let q of near){
-let dx=x-q.x-i*q.dx,dy=y-q.y-i*q.dy,k=dx*dx+dy*dy
-if(k<55*55)C=g(C,(g(0,42-Math.sqrt(k))*2+(k<625?450:0))/(1+i*.1))
-if(q.attack&&q.f<.69&&q.fireWait<i&&b(i-q.r/10.5+2)<2){
-let line=b((x-q.x)*h(q.a)-(y-q.y)*c(q.a))
-J=g(J,g(0,29-line)*.122)
-}
-}
-for(let b=0;b<shots.length;b++){
-let q=shots[b][i]
-if(!q)continue
-let dx=q[0]-x,dy=q[1]-y,k=dx*dx+dy*dy
-if(k<1156){
-let dist=Math.sqrt(k)
-pen[b]=g(pen[b]||0,((dist<21?68:0)+g(0,24-dist)*1.8+(34-dist)*.18)/(1+i*.055))
-}
-}
-}
-for(let q of pen)if(q)U+=q
-let progress=(x-X)*c(G)+(y-Y)*h(G)
-if(attack){
-let align=b(w(A+(W+1.8*u((5.2*f-W)/1.8))/40-Q.j))
-cost+=m(1,align)*2.35
-if(F&&align*r<13)cost-=1.55
-if(!H&&l&&r<192)cost-=.47
-}
-cost+=C+U+J+b(w(G-j))*.78-progress*.032
-cost+=g(0,24-edge(x,y))*.036+g(0,55-m(x,y,1200-x,760-y))*.03
-if(cost<best)best=cost,turn=f,brake=l,risk=g(U,C)
-}
-let j=A+(W+1.8*u((5.2*turn-W)/1.8))/40,fire=false,use=I=="boost"||I=="shield"&&(risk>5||gap<66||threat<115||r<100&&K(Q)<.6)||I=="rewind"&&(run||risk>6)&&s.back&&E.every(q=>d(q.x-s.back.x,q.y-s.back.y)>140)
-for(let q of E){
-if(q.buffs.shield>n+q.t)continue
-let k=b(w(j-q.j))*q.r
-if(k<(q.r<92?19:q.r<165?16:14)&&q.r<(L?1100:M==1?231:M==2?313:445)&&R.every(o=>D(o)>q.r||b(w(T(o)-j))>1.1||b(h(T(o)-j))*D(o)>o.r+4)){
-fire=true
-if(L&&!(q.buffs.shield>n)||P&&q.r<98)use=true
-}}
-if(P&&r<85&&b(w(j-Q.j))<.29&&!(Q.buffs.shield>n+Q.t)&&R.every(o=>D(o)>r||K(o)>1.4))use=true
-if(V&&V.hp&&(V.hp==1||b(h(j-T(V)))*D(V)>V.r*.39)&&b(w(j-T(V)))<1&&b(h(j-T(V)))*D(V)<V.r+2)fire=true
-if(!H&&(X<55&&c(j)<-.55||X>1145&&c(j)>.55||Y<55&&h(j)<-.55||Y>705&&h(j)>.55)&&r>58)fire=false
-let bank=null
-if(!fire&&F&&M>=2&&r<390){
-let x=X+c(j)*25,y=Y+h(j)*25,o,t=500
-for(let q of R){
-let l=(q.x-x)*c(j)+(q.y-y)*h(j),k=(q.x-x)*h(j)-(q.y-y)*c(j)
-if(l>0&&b(k)<q.r+4){
-l-=Math.sqrt((q.r+4)**2-k*k)
-if(l<t)t=l,o=q
-}}
-if(o&&t>0){
-let k=shotReflectionAngle(o,{x,y},j)
-if(k!==null){
-x+=c(j)*t;y+=h(j)*t
-for(let q of E){
-let l=q.x-x,f=q.y-y,v=m(18,(t+d(l,f))/10.5)
-l+=c(q.a)*q.v*v;f+=h(q.a)*q.v*v
-if(l*c(k)+f*h(k)>0&&b(l*h(k)-f*c(k))<15&&d(l,f)+t<390&&!(q.buffs.shield>n+v)){
-fire=true;bank={rock:o.id,target:q.id};task="反弹";break
-}}
-}}
-}
-return{turn,brake,bank,fire:!!(fire&&F),use:!!(use&&!H),task:risk>1?"闪避":task}
+ const p=s.me,n=s.t+1,E=s.enemies,W=s.walls,Z=s.zone;
+ const {abs,min,max,hypot:H,atan2:A,sin:S,cos:C,PI}=Math;
+ const cl=(v,l,h)=>max(l,min(h,v)),wrap=a=>A(S(a),C(a));
+ const dist=(a,b)=>H(a.x-b.x,a.y-b.y);
+ if(!mem||!s.t||mem.t>=s.t)mem={side:p.id%2?1:-1,id:-1,stuck:0,way:null};
+ const m=mem;m.t=s.t;
+ const outside=(x,y)=>Z.closed||x<Z.left||x>Z.right||y<Z.top||y>Z.bottom;
+ const out=outside(p.x,p.y),shield=p.buffs.shield||0,boost=p.buffs.boost||0;
+ const ready=p.item&&n-p.pickedAt>=20&&!p.recallAt;
+ const ammo=p.fireWait<=1&&(p.slots>0||p.reload===1);
+ const near=W.filter(w=>p.x>w.x-105&&p.x<w.x+w.width+105&&p.y>w.y-105&&p.y<w.y+w.height+105);
+ function ray(x,y,dx,dy,r,skip){
+  let best=1,hit=null,nx=0,ny=0;
+  for(let w of W){
+   if(w===skip)continue;
+   let l=w.x-r-x,h=w.x+w.width+r-x,u=w.y-r-y,b=w.y+w.height+r-y;
+   if(max(0,dx)<=l||min(0,dx)>=h||max(0,dy)<=u||min(0,dy)>=b)continue;
+   let a=-1e8,c=1e8,d=-1e8,e=1e8;
+   if(abs(dx)>1e-8){a=l/dx;c=h/dx;if(a>c){let k=a;a=c;c=k}}
+   if(abs(dy)>1e-8){d=u/dy;e=b/dy;if(d>e){let k=d;d=e;e=k}}
+   let t=max(0,a,d);
+   if(t<best&&t<min(c,e)-1e-7){
+    best=t;hit=w;nx=a>=d-1e-7?1:0;ny=d>=a-1e-7?1:0;
+   }
+  }
+  return hit?{w:hit,t:best,nx,ny}:null;
+ }
+ function clip(x,y,X,Y){
+  X=cl(X,24,1176);Y=cl(Y,24,736);
+  for(let w of near){
+   let l=w.x-24,r=w.x+w.width+24;
+   if(y>w.y-24+1e-6&&y<w.y+w.height+24-1e-6){
+    if(x<=l+1e-6&&X>l)X=l;
+    if(x>=r-1e-6&&X<r)X=r;
+   }
+  }
+  for(let w of near){
+   let u=w.y-24,b=w.y+w.height+24;
+   if(X>w.x-24+1e-6&&X<w.x+w.width+24-1e-6){
+    if(y<=u+1e-6&&Y>u)Y=u;
+    if(y>=b-1e-6&&Y<b)Y=b;
+   }
+  }
+  return [X,Y];
+ }
+ let q=null,best=-1e9,closest=1e6,close=null,threat=0;
+ for(let e of E){
+  let d=dist(p,e),v=ray(p.x,p.y,e.x-p.x,e.y-p.y,4);
+  let face=abs(wrap(A(p.y-e.y,p.x-e.x)-e.a));
+  let danger=!v&&face<.25&&(e.slots||e.reload<8||e.item==="laser");
+  let score=310-d*.66-(v?135:0)-e.hp*.55+(e.id===m.id?28:0)
+   +(danger?45:0)-(e.buffs.shield>n+d/11?180:0)+(e.hp<=16?50:0);
+  if(score>best){best=score;q=e}
+  if(d<closest){closest=d;close=e}
+  if(danger&&d<320)threat+=1;
+ }
+ if(q)m.id=q.id;
+ let bullets=[],urgent=0;
+ for(let b of s.balls){
+  if(b.end<=n||abs(b.x-p.x)>280||abs(b.y-p.y)>280)continue;
+  let x=b.x,y=b.y,vx=b.vx/40,vy=b.vy/40,live=b.owner!==p.id||b.bounce>0;
+  let count=min(18,b.end-n),k=0;
+  for(let j=0;j<3&&k<count;j++){
+   let len=count-k,h=ray(x,y,vx*len,vy*len,4);
+   let tx=vx>0?(1196-x)/vx:vx<0?(4-x)/vx:1e6;
+   let ty=vy>0?(756-y)/vy:vy<0?(4-y)/vy:1e6;
+   let t=min(h?h.t*len:1e6,tx,ty),steps=min(len,max(1,Math.ceil(t)));
+   for(let i=1;i<=steps;i++){
+    x+=vx;y+=vy;k++;
+    if(i===steps&&t<=steps){
+     let rem=steps-max(0,t);
+     if(h&&h.t*len<=min(tx,ty)){
+      if(h.w.hp===1){k=count;break}
+      if(h.nx){vx=-vx;x+=2*vx*rem}
+      if(h.ny){vy=-vy;y+=2*vy*rem}
+     }else{
+      if(tx<=ty){vx=-vx;x=cl(x,4,1196)}
+      if(ty<=tx){vy=-vy;y=cl(y,4,756)}
+     }
+     live=true;
+    }
+    if(!live)continue;
+    let dx=x-p.x,dy=y-p.y;
+    if(dx*dx+dy*dy<(32+4.3*k)**2){
+     bullets.push([k,x,y,b.damage]);
+     if(H(dx-p.vx*k/40,dy-p.vy*k/40)<25&&k<=10)urgent=max(urgent,11-k);
+    }
+   }
+  }
+  if(bullets.length>105)break;
+ }
+ let use=false,active=shield>n;
+ if(ready&&p.item==="shield"&&!active&&(urgent>=4||closest<58||threat&&closest<145||out&&p.zoneTicks>15||Z.closed)){
+  use=true;active=true;
+ }
+ if(ready&&p.item==="boost"&&!active&&boost<=n&&(out||closest<350||s.drops.length||Z.moving))use=true;
+ if(ready&&p.item==="rewind"&&n>=120&&s.back&&!active){
+  let safe=true;
+  for(let e of E)if(H(s.back.x-e.x-e.vx*.15,s.back.y-e.y-e.vy*.15)<78)safe=false;
+  for(let b of s.balls)if(H(s.back.x-b.x-b.vx*.15,s.back.y-b.y-b.vy*.15)<36)safe=false;
+  if(safe&&(!outside(s.back.x,s.back.y)||Z.closed)&&(out&&!Z.closed||closest<65||urgent>0&&urgent<6||threat>=2)){
+   use=true;m.back=s.back;
+  }
+ }
+ let fast=use?p.item==="boost":boost>n;
+ let speed=(fast?168:112)*(out?.5:1);
+ let margin=min(85,max(8,(Z.right-Z.left)*.22));
+ let soon=Z.moving?1:Z.nextAt==null?0:cl((n+180-Z.nextAt)/180,0,1);
+ let L=min(600,Z.left+margin+soon*65),R=1200-L;
+ let T=min(380,Z.top+margin*.75+soon*40),B=760-T;
+ let gx=cl(p.x,L,R),gy=cl(p.y,T,B);
+ let need=!Z.closed&&H(gx-p.x,gy-p.y)>3;
+ let goal={x:gx,y:gy},task="巡航",drop=null,value=0;
+ if(!out&&!need||Z.closed){
+  for(let d of s.drops){
+   let a=dist(p,d);
+   if(d.end<=n+max(0,a-35)*40/speed||outside(d.x,d.y)&&!Z.closed)continue;
+   let rival=1e6;
+   for(let e of E)rival=min(rival,dist(e,d)*(e.buffs.boost>n?.68:1));
+   let rank={shield:430,laser:380,boost:285,spread:260,rewind:190};
+   let v=rank[d.kind]-a*.72-max(0,a-rival+15)*1.5-(p.item?rank[p.item]*.72:0);
+   if(ray(p.x,p.y,d.x-p.x,d.y-p.y,24))v-=60;
+   if(v>value){value=v;drop=d}
+  }
+  if(drop){goal=drop;task="抢补给"}
+  else if(q){
+   let d=dist(p,q),a=A(p.y-q.y,p.x-q.x);
+   let range=active&&shield>n+12&&!(q.buffs.shield>n)?0:
+    E.length>2?315:p.slots===0?260:175;
+   if(use&&p.item==="shield"&&d<85)range=0;
+   if(q.buffs.shield>n)range=330;
+   let tang=range===0?0:m.side*(d<380?105:42);
+   goal={x:q.x+C(a)*range-S(a)*tang,y:q.y+S(a)*range+C(a)*tang};
+   if(E.length>2&&d>390&&!Z.closed){
+    goal.x=p.x+(600-p.x)*.2-S(a)*65*m.side;
+    goal.y=p.y+(380-p.y)*.2+C(a)*65*m.side;
+   }
+   task=d<range-25?"拉开":d>range+85?"追击":"绕飞";
+  }
+  if(!Z.closed){goal={x:cl(goal.x,L,R),y:cl(goal.y,T,B)}}
+ }else task="避障";
+ if(p.blocked&&H(p.vx,p.vy)<25)m.stuck++;else m.stuck=max(0,m.stuck-1);
+ if(m.stuck>7){m.side=-m.side;m.way=null;m.stuck=0}
+ let obstacle=ray(p.x,p.y,goal.x-p.x,goal.y-p.y,23.99);
+ if(obstacle){
+  let w=obstacle.w,low=1e9,way=null;
+  for(let x of [w.x-29,w.x+w.width+29])for(let y of [w.y-29,w.y+w.height+29]){
+   if(x<24||x>1176||y<24||y>736)continue;
+   let d=H(x-p.x,y-p.y);
+   if(d<4)continue;
+   let cost=d+H(x-goal.x,y-goal.y);
+   if(ray(p.x,p.y,x-p.x,y-p.y,23.9))cost+=480;
+   if(ray(x,y,goal.x-x,goal.y-y,23.9))cost+=65;
+   if(m.way&&m.way.x===x&&m.way.y===y)cost-=38;
+   if(cost<low){low=cost;way={x,y}}
+  }
+  if(way){goal=way;m.way=way}
+ }else m.way=null;
+ let dir=A(goal.y-p.y,goal.x-p.x),move={x:0,y:0},top=-1e12,px=p.x,py=p.y;
+ let horizon=bullets.length?18:12;
+ let paths=Array.from({length:19},()=>[]);
+ for(let b of bullets)paths[b[0]].push(b);
+ let enemies=E.filter(e=>dist(p,e)<350);
+ for(let i=0;i<14;i++){
+  let a=dir+i*PI/6,ux=i===12?0:i===13?cl(p.vx/speed,-1,1):C(a),uy=i===12?0:i===13?cl(p.vy/speed,-1,1):S(a);
+  let x=p.x,y=p.y,vx=p.vx,vy=p.vy,score=0,fx=x,fy=y,hit=0;
+  let protection=use&&p.item==="shield"?n+40:shield;
+  for(let k=1;k<=horizon;k++){
+   let v=(fast&& (use||boost>=n+k)?168:112)*(outside(x,y)?.5:1);
+   let dx=ux*v-vx,dy=uy*v-vy,f=min(1,v*.1/(H(dx,dy)||1));
+   vx+=dx*f;vy+=dy*f;
+   let cap=max(1,H(vx,vy)/v);
+   vx/=cap;vy/=cap;
+   let X=x+vx/40,Y=y+vy/40;
+   if(near.length||X<24||X>1176||Y<24||Y>736){
+    let pos=clip(x,y,X,Y);
+    if(abs(pos[0]-X)+abs(pos[1]-Y)>.001)score-=1.4;
+    X=pos[0];Y=pos[1];vx=(X-x)*40;vy=(Y-y)*40;
+   }
+   x=X;y=Y;
+   if(k===1){fx=x;fy=y}
+   let safe=protection>=n+k;
+   if(!safe){
+    for(let b of paths[k]){
+     let d=(x-b[1])**2+(y-b[2])**2;
+     if(d<441){score-=(22-k)*b[3]*2;hit++}
+     else if(d<1089)score-=(1089-d)*.025*(20-k)/10;
+    }
+   }
+   if(k%3===0||k===1){
+    for(let e of enemies){
+     let dx=x-e.x-e.vx*k/40,dy=y-e.y-e.vy*k/40,d=H(dx,dy);
+     if(!safe){
+      if(d<25)score-=4000;
+      else if(d<55)score-=(55-d)*3;
+      if(d<240&&(e.slots||e.reload<=k||e.item==="laser")){
+       let angle=abs(wrap(A(dy,dx)-e.a-e.omega*min(k,3)/40));
+       if(angle<.24)score-=(.24-angle)*(240-d)*.23;
+      }
+     }else if(!(e.buffs.shield>=n+k)&&d<38)score+=(38-d)*3;
+    }
+    if(!Z.closed){
+     let r=max(0,L-x,x-R)+max(0,T-y,y-B);
+     score-=r*(out?.35:.12);
+     if(outside(x,y)&&!safe)score-=12+p.zoneTicks*.4;
+    }
+   }
+  }
+  score+=(H(p.x-goal.x,p.y-goal.y)-H(x-goal.x,y-goal.y))*(need?2.5:1.15);
+  score+=min(12,H(x-p.x,y-p.y))*.38;
+  if(m.move)score+=(ux*m.move.x+uy*m.move.y)*3;
+  if(p.blockedTicks>=2&&H(x-p.x,y-p.y)<5)score-=80;
+  if(score>top){top=score;move={x:ux,y:uy};px=fx;py=fy;m.hit=hit}
+ }
+ m.move=move;
+ if(urgent||m.hit)task="闪避";
+ if(p.recallAt===n&&m.back){px=m.back.x;py=m.back.y}
+ let aim=p.a,fire=false,bank=null,wall=null,laser=false,range=0;
+ if(q){
+  let dx=q.x-px,dy=q.y-py,d=H(dx,dy);
+  let t=max(0,(d-23)/420);
+  for(let i=0;i<3;i++)t=max(0,(H(dx+q.vx*t,dy+q.vy*t)-23)/420);
+  let tx=cl(q.x+q.vx*(t+.025),24,1176),ty=cl(q.y+q.vy*(t+.025),24,736);
+  let block=ray(q.x,q.y,tx-q.x,ty-q.y,23.98);
+  if(block){tx=q.x+(tx-q.x)*block.t;ty=q.y+(ty-q.y)*block.t}
+  let lx=q.x+q.vx/40,ly=q.y+q.vy/40;
+  laser=!!(ready&&p.item==="laser"&&!active&&!(q.buffs.shield>n)&&!ray(px,py,lx-px,ly-py,0));
+  if(laser){tx=lx;ty=ly}
+  aim=A(ty-py,tx-px);range=H(tx-px,ty-py);
+  let h=ray(px,py,tx-px,ty-py,4);
+  if(h&&!laser){
+   let bestPath=700;
+   for(let w of W){
+    if(w.hp===1)continue;
+    for(let j=0;j<4;j++){
+     let vert=j<2,f=j===0?w.x-4:j===1?w.x+w.width+4:j===2?w.y-4:w.y+w.height+4;
+     let u=vert?px:py,v=vert?tx:ty;
+     if((u-f)*(v-f)<=0||abs(u-f)<27)continue;
+     let mx=vert?2*f-tx:tx,my=vert?ty:2*f-ty;
+     let k=(f-u)/(2*f-v-u),x=px+(mx-px)*k,y=py+(my-py)*k;
+     if(vert?(y<w.y-2||y>w.y+w.height+2):(x<w.x-2||x>w.x+w.width+2))continue;
+     let len=H(mx-px,my-py);
+     if(len>=bestPath||len>range+250)continue;
+     if(ray(px,py,x-px,y-py,4,w)||ray(x,y,tx-x,ty-y,4,w))continue;
+     let ang=A(my-py,mx-px);
+     if(abs(wrap(A(ty-y,tx-x)-A(py-y,px-x)))<.13)continue;
+     bestPath=len;aim=ang;bank={wall:w.id,target:q.id};
+    }
+   }
+   if(bank)range=bestPath;
+   else if(h.w.type==="panel"&&range*h.t<340){
+    wall=h.w;range*=h.t;task="破墙";
+   }
+  }
+  if(obstacle&&obstacle.w.type==="panel"&&!laser&&!bank&&(need||p.blockedTicks>2||d>350)){
+   let w=obstacle.w,x=cl(px,w.x+2,w.x+w.width-2),y=cl(py,w.y+2,w.y+w.height-2);
+   if(H(x-px,y-py)>31||w.hp===1||active){
+    wall=w;aim=A(y-py,x-px);range=H(x-px,y-py);task="破墙";
+   }
+  }
+ }
+ let err=wrap(aim-p.a),w=p.omega;
+ let wanted=cl(err*40,-5.2,5.2);
+ if(abs(err)<.28){
+  let sign=err<0?-1:1,r=abs(err)*40;
+  wanted=sign*(r<=1.8?r:r<=5.4?(r+1.8)/2:(r+5.4)/3);
+ }
+ let turn=cl(wanted/5.2,-1,1);
+ let angle=p.a+(w+cl(turn*5.2-w,-1.8,1.8))/40;
+ if(p.recallAt===n&&m.back)angle=m.back.a;
+ if(q){
+  let diff=abs(wrap(aim-angle)),aligned=diff<min(.5,Math.asin(min(.98,17/max(21,range))));
+  let cx=C(angle),cy=S(angle),h=ray(px,py,cx*(range+20),cy*(range+20),4);
+  let clear=!h||h.t*(range+20)>range-12;
+  let bounce=bank&&h&&h.w.id===bank.wall;
+  let panel=wall&&h&&h.w===wall;
+  let risk=h&&h.t*(range+20)<57&&h.w.hp!==1&&!active&&
+   (h.nx?abs(cy)<.48:abs(cx)<.48);
+  if(laser&&diff<Math.asin(min(.98,20/max(22,range))))use=true;
+  if(ready&&p.item==="spread"&&!active&&range<195&&aligned&&clear&&!bank&&!wall&&!(q.buffs.shield>n+range/11))use=true;
+  fire=!!(ammo&&aligned&&!risk&&(panel||bounce||clear&&!wall&&!bank)&&
+   (panel||!(q.buffs.shield>n+max(0,(range-23)/10.5)))&&
+   (panel||range<540||p.slots===3)&&(!laser||range<130));
+  if(fire&&bounce)task="反弹";else bank=null;
+ }
+ let result={turn,move,fire,use:!!use,task};
+ if(bank&&fire)result.bank=bank;
+ return result;
 }

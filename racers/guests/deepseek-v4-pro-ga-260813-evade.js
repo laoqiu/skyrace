@@ -1,229 +1,270 @@
-function decide(s){
-const n=s.t+1, me=s.me, enemies=s.enemies, balls=s.balls, rocks=s.rocks, drops=s.drops;
-const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
-const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const TURN_RATE=5.2, MAX_CHANGE=1.8;
+function decide(s) {
+  const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
+  const wrap=d=>Math.atan2(Math.sin(d),Math.cos(d));
+  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const n=s.t+1;
+  const p=s.me;
+  const z=s.zone;
+  const inZone=(x,y)=>!z.closed&&x>=z.left&&x<=z.right&&y>=z.top&&y<=z.bottom;
+  const outNow=z.closed||p.x<z.left||p.x>z.right||p.y<z.top||p.y>z.bottom;
+  const boosted=(p.buffs&&p.buffs.boost&&p.buffs.boost>n)||(p.item==="boost"&&n-p.pickedAt>=20&&n>=120);
+  const speed=(boosted?168:112)*(outNow?0.5:1);
+  const wallDist=24;
+  const EPS=1e-6;
+  const hasShield=(p.buffs&&p.buffs.shield&&p.buffs.shield>n)||(p.item==="shield"&&n-p.pickedAt>=20&&n>=120);
 
-function predictMe(action,steps){
-let w=me.omega+clamp(clamp(action.turn,-1,1)*TURN_RATE-me.omega,-MAX_CHANGE,MAX_CHANGE);
-let a=me.a+w/40;
-let boosted=false;
-if(action.use){
-if(me.item==="boost"&&n-me.pickedAt>=20)boosted=true;
-}else if(me.buffs&&me.buffs.boost>n)boosted=true;
-const v=(boosted?168:112)*(action.brake?0.68:1);
-let x=me.x,y=me.y;
-for(let i=0;i<steps;i++){
-x+=(Math.cos(a)*v+me.kickX)/40;
-y+=(Math.sin(a)*v+me.kickY)/40;
-a+=w/40;
-}
-return {x,y,a,w};
-}
+  const enemies=s.enemies;
+  let target=null;
+  let minD=Infinity;
+  for(const e of enemies){
+    const d=dist(p,e);
+    if(d<minD){minD=d;target=e;}
+  }
 
-function predictEnemy(p,steps){
-if(!p)return {x:0,y:0,a:0};
-let w=p.omega+clamp(clamp(0,-1,1)*TURN_RATE-p.omega,-MAX_CHANGE,MAX_CHANGE);
-let a=wrap(p.a+w/40);
-const boosted=(p.buffs&&p.buffs.boost>n);
-const v=(boosted?168:112);
-let x=p.x,y=p.y;
-for(let i=0;i<steps;i++){
-x+=(Math.cos(a)*v+p.kickX)/40;
-y+=(Math.sin(a)*v+p.kickY)/40;
-a+=w/40;
-}
-return {x,y,a};
-}
+  function futurePos(plane, steps){
+    if(steps<=0)return {x:plane.x,y:plane.y,a:plane.a};
+    let a=plane.a, w=plane.omega, x=plane.x, y=plane.y, vx=plane.vx, vy=plane.vy;
+    for(let i=0;i<steps;i++){
+      w+=clamp(clamp(0,-1,1)*5.2-w,-1.8,1.8);
+      a+=w/40;
+      const sp=112*(boosted?1.5:1)*((z.closed||x<z.left||x>z.right||y<z.top||y>z.bottom)?0.5:1);
+      vx=Math.cos(a)*sp;vy=Math.sin(a)*sp;
+      x+=vx/40;y+=vy/40;
+    }
+    return {x,y,a};
+  }
 
-function minDistanceToEnemies(px,py,steps){
-let min=Infinity;
-for(const e of enemies){
-const ep=predictEnemy(e,steps);
-const d=Math.hypot(px-ep.x,py-ep.y);
-if(d<min)min=d;
-}
-return min;
-}
+  function checkThreats(mx,my){
+    let minSep=Infinity;
+    for(const e of enemies){
+      const ex=e.x+e.vx*0.5, ey=e.y+e.vy*0.5;
+      const d=Math.hypot(mx-ex,my-ey);
+      if(d<minSep)minSep=d;
+      if(d<24)return 0;
+    }
+    for(const b of s.balls){
+      if(b.owner!==p.id){
+        const bx=b.x+b.vx*0.5, by=b.y+b.vy*0.5;
+        const d=Math.hypot(mx-bx,my-by);
+        if(d<minSep)minSep=d;
+        if(d<26)return 0;
+      }
+    }
+    return minSep;
+  }
 
-function threatOfBall(b,px,py,pvx,pvy,steps){
-let bx=b.x,by=b.y,bvx=b.vx,bvy=b.vy;
-let minD=Infinity;
-for(let i=0;i<steps;i++){
-const rx=bx-px,ry=by-py;
-const rvx=bvx-pvx,rvy=bvy-pvy;
-const rdot=rx*rvx+ry*rvy;
-const vdot=rvx*rvx+rvy*rvy;
-let t=0;
-if(vdot>0)t=clamp(-rdot/vdot,0,steps/40);
-const dx=rx+rvx*t,dy=ry+rvy*t;
-const d=Math.hypot(dx,dy);
-if(d<minD)minD=d;
-bx+=bvx/40;by+=bvy/40;
-}
-return minD;
-}
+  function constrainPos(x,y){
+    x=clamp(x,24,1176);
+    y=clamp(y,24,736);
+    for(const w of s.walls){
+      const l=w.x-wallDist,r=w.x+w.width+wallDist,t=w.y-wallDist,b=w.y+w.height+wallDist;
+      if(x>l&&x<r&&y>t&&y<b){
+        const dl=x-l,dr=r-x,dt=y-t,db=b-y;
+        const m=Math.min(dl,dr,dt,db);
+        if(m===dl)x=l;else if(m===dr)x=r;else if(m===dt)y=t;else y=b;
+      }
+    }
+    return {x,y};
+  }
 
-function wouldFireAtMe(e,px,py){
-if(!e)return false;
-const dx=px-e.x,dy=py-e.y;
-const err=wrap(Math.atan2(dy,dx)-e.a);
-const distTo=Math.hypot(dx,dy);
-return Math.abs(err)<0.3 && distTo<500 && e.fireWait<=1 && (e.slots>0||e.reload===1);
-}
+  function fireAim(){
+    if(!target)return {fire:false,turn:0};
+    const gx=p.x+Math.cos(p.a)*23, gy=p.y+Math.sin(p.a)*23;
+    const tvx=target.vx,tvy=target.vy;
+    const rdx=target.x-gx, rdy=target.y-gy;
+    const a=420*420-(tvx*tvx+tvy*tvy);
+    const b=2*(rdx*tvx+rdy*tvy);
+    const c=rdx*rdx+rdy*rdy;
+    let t=0;
+    if(Math.abs(a)<EPS){
+      if(Math.abs(b)>EPS)t=-c/b;
+    }else{
+      const disc=b*b-4*a*c;
+      if(disc>=0){
+        const s1=(-b-Math.sqrt(disc))/(2*a), s2=(-b+Math.sqrt(disc))/(2*a);
+        if(s1>0&&s2>0)t=Math.min(s1,s2);else if(s1>0)t=s1;else t=s2;
+      }
+    }
+    if(t>0&&t<=0.4){
+      const px=target.x+tvx*t, py=target.y+tvy*t;
+      const aim=Math.atan2(py-gy,px-gx);
+      const err=wrap(aim-p.a);
+      return {fire:Math.abs(err)<0.1, turn:clamp(err*2.5-p.omega*0.1,-1,1), aim:err};
+    }
+    return {fire:false,turn:0,aim:0};
+  }
 
-function coneHitRisk(px,py,steps){
-let min=Infinity;
-for(const b of balls){
-if(b.owner===me.id)continue;
-const d=threatOfBall(b,px,py,0,0,steps);
-if(d<min)min=d;
-}
-return min;
-}
+  const ballThreats=s.balls.filter(b=>b.owner!==p.id);
+  let danger=0, dangerDir=null;
+  for(const b of ballThreats){
+    const r={x:b.x-p.x,y:b.y-p.y};
+    const u={x:b.vx-p.vx,y:b.vy-p.vy};
+    const dot=r.x*u.x+r.y*u.y;
+    const usq=u.x*u.x+u.y*u.y;
+    let t=0;
+    if(usq>EPS)t=clamp(-dot/usq,0,0.5);
+    const dx=r.x+u.x*t, dy=r.y+u.y*t;
+    const d=Math.hypot(dx,dy);
+    if(d<60){
+      danger=Math.max(danger,60-d);
+      dangerDir={x:dx/(d+EPS),y:dy/(d+EPS)};
+    }
+  }
+  let proxThreat=0, proxDir=null;
+  for(const e of enemies){
+    const d=dist(p,e);
+    if(d<150){
+      const inv=150-d;
+      if(inv>proxThreat){
+        proxThreat=inv;
+        const dx=e.x-p.x,dy=e.y-p.y;
+        const L=Math.hypot(dx,dy)+EPS;
+        proxDir={x:dx/L,y:dy/L};
+      }
+    }
+  }
 
-let action={turn:0,fire:false,brake:false,use:false,task:"巡航"};
-if(!enemies.length)return action;
+  let mx=0,my=0,turn=0,fire=false,use=false,task="巡航",bank=null;
+  const aim=fireAim();
+  if(aim.fire){
+    fire=true;
+    const dir=aim.aim;
+    mx=Math.cos(p.a+dir*0.5)*0.6;
+    my=Math.sin(p.a+dir*0.5)*0.6;
+    turn=aim.turn;
+    task="追击";
+  }else if(danger>15||proxThreat>80){
+    let bestMove={x:0,y:0},bestSep=-1;
+    const candidates=[
+      {x:-1,y:0},{x:1,y:0},{x:0,y:-1},{x:0,y:1},
+      {x:-1,y:-1},{x:-1,y:1},{x:1,y:-1},{x:1,y:1},
+      {x:0,y:0}
+    ];
+    for(const c of candidates){
+      const nx=p.x+c.x*8,ny=p.y+c.y*8;
+      const cp=constrainPos(nx,ny);
+      const sep=checkThreats(cp.x,cp.y);
+      if(sep>bestSep){
+        bestSep=sep;bestMove=c;
+      }
+    }
+    mx=bestMove.x;my=bestMove.y;
+    turn=0;
+    task="闪避";
+    if(aim.aim&&Math.abs(aim.aim)<0.3){
+      fire=true;mx=Math.cos(p.a+aim.aim*0.4)*0.5;my=Math.sin(p.a+aim.aim*0.4)*0.5;
+      task="闪避反击";
+    }
+  }else if(target){
+    const d=dist(p,target);
+    const fa=fireAim();
+    if(fa.fire&&d<350){
+      fire=true;turn=fa.turn;
+      mx=Math.cos(p.a+fa.aim*0.5)*0.5;
+      my=Math.sin(p.a+fa.aim*0.5)*0.5;
+      task="追击";
+    }else{
+      const dx=target.x-p.x,dy=target.y-p.y;
+      const L=Math.hypot(dx,dy)+EPS;
+      const dirA=Math.atan2(dy,dx);
+      const err=wrap(dirA-p.a);
+      if(d>200){
+        mx=Math.cos(p.a)*0.8;my=Math.sin(p.a)*0.8;
+        turn=clamp(err*2-p.omega*0.12,-1,1);
+        task="追击";
+      }else{
+        mx=Math.cos(p.a+err)*0.6;my=Math.sin(p.a+err)*0.6;
+        turn=clamp(err*2.5-p.omega*0.15,-1,1);
+        task="追击";
+      }
+      if(Math.abs(err)<0.15&&d<320){
+        fire=true;
+        const vx=target.vx-p.vx,vy=target.vy-p.vy;
+        const rel=Math.hypot(dx+vx*0.3,dy+vy*0.3);
+        if(rel>60)fire=true;
+      }
+    }
+  }else{
+    const cx=(z.left+z.right)/2,cy=(z.top+z.bottom)/2;
+    const dx=cx-p.x,dy=cy-p.y;
+    const L=Math.hypot(dx,dy)+EPS;
+    mx=Math.cos(p.a)*0.6;my=Math.sin(p.a)*0.6;
+    turn=clamp(wrap(Math.atan2(dy,dx)-p.a)*1.5-p.omega*0.1,-1,1);
+    if(L<80){mx=0;my=0;turn=0;task="巡航";}
+  }
 
-let closestE=null,cd=Infinity;
-for(const e of enemies){
-const d=dist(me,e);
-if(d<cd){cd=d;closestE=e;}
-}
-if(!closestE)return action;
-const aimEnemy=closestE;
+  for(const d of s.drops){
+    const dd=dist(p,d);
+    if(dd<150){
+      const dx=d.x-p.x,dy=d.y-p.y,L=Math.hypot(dx,dy)+EPS;
+      if(dd>40){
+        mx=dx/L;my=dy/L;
+        turn=clamp(wrap(Math.atan2(dy,dx)-p.a)*1.5-p.omega*0.1,-1,1);
+        task="抢补给";
+      }else{
+        mx=dx/L;my=dy/L;turn=0;task="抢补给";
+      }
+      break;
+    }
+  }
 
-let threatLevel=0;
-for(const b of balls){
-if(b.owner===me.id)continue;
-const rx=b.x-me.x,ry=b.y-me.y;
-const rvx=b.vx,rvy=b.vy;
-const vdot=rvx*rvx+rvy*rvy;
-let t=0;
-if(vdot>0)t=clamp(-(rx*rvx+ry*rvy)/vdot,0,0.6);
-const dx=rx+rvx*t,dy=ry+rvy*t;
-const d=Math.hypot(dx,dy);
-if(d<45)threatLevel+=3;
-else if(d<90)threatLevel+=1.5;
-}
+  for(const w of s.walls){
+    const l=w.x-wallDist,r=w.x+w.width+wallDist,t=w.y-wallDist,b=w.y+w.height+wallDist;
+    if(p.x>l&&p.x<r&&p.y>t&&p.y<b){
+      mx*=-0.5;my*=-0.5;task="避障";
+      break;
+    }
+    if(p.x<l+10&&p.x>l-10&&p.y>t&&p.y<b){
+      mx=-1;my=0;task="避障";
+    }
+    if(p.x>r-10&&p.x<r+10&&p.y>t&&p.y<b){
+      mx=1;my=0;task="避障";
+    }
+    if(p.y<t+10&&p.y>t-10&&p.x>l&&p.x<r){
+      mx=0;my=-1;task="避障";
+    }
+    if(p.y>b-10&&p.y<b+10&&p.x>l&&p.x<r){
+      mx=0;my=1;task="避障";
+    }
+  }
 
-function simulateAction(candidate,steps){
-const pred=predictMe(candidate,steps);
-const dToEnemies=minDistanceToEnemies(pred.x,pred.y,steps);
-const ballD=coneHitRisk(pred.x,pred.y,steps);
-let score=dToEnemies*1.2+ballD*0.8;
-if(candidate.brake)score+=5;
-if(candidate.turn!==0)score+=Math.abs(candidate.turn)*0.5;
-return score;
-}
+  if(outNow){
+    const cx=(z.left+z.right)/2,cy=(z.top+z.bottom)/2;
+    const dx=cx-p.x,dy=cy-p.y,L=Math.hypot(dx,dy)+EPS;
+    const escape=80;
+    if(z.closed||L>escape){
+      mx=dx/L;my=dy/L;
+      turn=clamp(wrap(Math.atan2(dy,dx)-p.a)*2-p.omega*0.12,-1,1);
+      if(p.blockedTicks>3){
+        const perp=Math.atan2(-dx,dy);
+        mx=Math.cos(perp);my=Math.sin(perp);
+        turn=clamp(wrap(perp-p.a)*1.5-p.omega*0.1,-1,1);
+      }
+      task="抢补给";
+    }else if(L>30){
+      mx=dx/L;my=dy/L;turn=0;task="巡航";
+    }
+  }
 
-let bestAction={turn:0,brake:false};
-let bestScore=-Infinity;
-const candidates=[
-{turn:-1,brake:false},{turn:-0.6,brake:false},{turn:-0.3,brake:false},
-{turn:0,brake:false},{turn:0.3,brake:false},{turn:0.6,brake:false},{turn:1,brake:false},
-{turn:-0.6,brake:true},{turn:0,brake:true},{turn:0.6,brake:true},
-{turn:-0.3,brake:true},{turn:0.3,brake:true}
-];
-for(const c of candidates){
-const score=simulateAction(c,20);
-if(score>bestScore){bestScore=score;bestAction=c;}
-}
-action.turn=bestAction.turn;
-action.brake=bestAction.brake;
+  if(p.item==="shield"&&danger>10&&!hasShield)use=true;
+  if(p.item==="boost"&&outNow&&!boosted&&n-p.pickedAt>=20)use=true;
+  if(p.item==="rewind"&&!hasShield&&danger>30&&n>=120)use=true;
 
-const dx=aimEnemy.x-me.x,dy=aimEnemy.y-me.y;
-const err=wrap(Math.atan2(dy,dx)-me.a);
-const canFire=me.fireWait<=1&&(me.slots>0||me.reload===1);
-const distanceToEnemy=Math.hypot(dx,dy);
-const enemyFiring=wouldFireAtMe(aimEnemy,me.x,me.y);
+  let finalMx=mx,finalMy=my;
+  const len=Math.hypot(mx,my);
+  if(len>1){finalMx/=len;finalMy/=len;}
+  if(len<0.05){finalMx=0;finalMy=0;}
+  const cp=constrainPos(p.x+finalMx*2,p.y+finalMy*2);
+  finalMx=(cp.x-p.x)/2;finalMy=(cp.y-p.y)/2;
+  const L2=Math.hypot(finalMx,finalMy);
+  if(L2>1){finalMx/=L2;finalMy/=L2;}
 
-if(threatLevel>2.5||enemyFiring||distanceToEnemy<140){
-action.fire=false;
-if(threatLevel>1)action.task="闪避";
-if(enemyFiring&&Math.abs(err)<0.4)action.brake=true;
-if(distanceToEnemy<110)action.brake=true;
-}else{
-if(canFire&&Math.abs(err)<0.15&&distanceToEnemy<560){
-action.fire=true;
-action.task="追击";
-}else if(canFire&&Math.abs(err)<0.05&&distanceToEnemy<650){
-action.fire=true;
-action.task="追击";
-}else{
-action.task="追击";
-}
-}
-
-const useItem=me.item;
-if(useItem){
-const usable=n-me.pickedAt>=20;
-if(usable){
-if(useItem==="shield"&&(threatLevel>2||distanceToEnemy<140)){
-action.use=true;
-}else if(useItem==="boost"&&(distanceToEnemy>300&&threatLevel<1.5)){
-action.use=true;
-}else if(useItem==="rewind"&&n>=120&&threatLevel>2.5){
-action.use=true;
-}else if(useItem==="laser"&&Math.abs(err)<0.2&&distanceToEnemy<600){
-action.use=true;
-action.fire=false;
-}else if(useItem==="spread"&&Math.abs(err)<0.25&&distanceToEnemy<450){
-action.use=true;
-action.fire=false;
-}
-}
-}
-if(action.use&&useItem==="rewind"){
-action.task="回溯";
-}
-
-if(action.fire&&canFire){
-const aimErr=wrap(Math.atan2(aimEnemy.y-me.y,aimEnemy.x-me.x)-me.a);
-if(Math.abs(aimErr)>0.25)action.fire=false;
-}
-
-let minRockDist=Infinity;
-for(const r of rocks){
-const d=dist(me,r)-r.r;
-if(d<minRockDist)minRockDist=d;
-}
-if(minRockDist<35&&!action.use){
-action.brake=true;
-action.task="避障";
-}
-
-let targetDrop=null,dropD=Infinity;
-for(const d of drops){
-const dd=dist(me,d);
-if(dd<dropD){dropD=dd;targetDrop=d;}
-}
-if(targetDrop&&dropD<200&&threatLevel<2&&distanceToEnemy>180){
-const dropErr=wrap(Math.atan2(targetDrop.y-me.y,targetDrop.x-me.x)-me.a);
-action.turn=clamp(dropErr*1.5,-1,1);
-action.brake=false;
-action.fire=false;
-action.task="抢补给";
-}
-
-if(threatLevel<1&&distanceToEnemy>250&&me.slots>0){
-let nearRock=null, minRD=Infinity;
-for(const r of rocks){
-const d=dist(me,r)-r.r;
-if(d<minRD){minRD=d;nearRock=r;}
-}
-if(nearRock&&minRD<80){
-const rockErr=wrap(Math.atan2(nearRock.y-me.y,nearRock.x-me.x)-me.a);
-action.turn=clamp(rockErr*1.2,-1,1);
-action.brake=false;
-action.task="绕飞";
-}
-}
-
-if(action.turn===undefined||isNaN(action.turn))action.turn=0;
-if(action.fire!==true&&action.fire!==false)action.fire=false;
-if(action.brake!==true&&action.brake!==false)action.brake=false;
-if(action.use!==true&&action.use!==false)action.use=false;
-return action;
+  return {
+    turn:clamp(turn,-1,1),
+    move:{x:finalMx,y:finalMy},
+    fire:fire,
+    use:use,
+    task:task,
+    bank:bank
+  };
 }

@@ -50,38 +50,6 @@ function register(store, list) {
   });
 }
 
-// Only upgrade a known, untouched v1 model output. Later revisions belong to the operator.
-async function upgradeGuests(store) {
-  const revisions = [
-    'glm-5-4-261123-evade',
-    'deepseek-v4-pro-ga-260813-evade',
-    'deepseek-v4-pro-ga-260813-bank',
-  ];
-  const pending = [];
-  for (const slot of revisions) {
-    const p = store.get(
-      'SELECT id, nick, revision, provider FROM players WHERE identity=? AND bot=0',
-      'sim:v1:' + slot,
-    );
-    if (!p || p.revision !== 1) continue;
-    const read = (suffix) =>
-      validateProfile({
-        name: p.nick,
-        provider: p.provider,
-        code: fs.readFileSync(
-          path.resolve(__dirname, '../racers/guests', slot + suffix + '.js'),
-          'utf8',
-        ),
-      });
-    check(store.revision(p.id, 1).code === read('').code, '模拟战机的原策略不匹配');
-    const next = read('-v2');
-    await simulate([next.code]);
-    pending.push({ p, next });
-  }
-  for (const { p, next } of pending) store.save(p.id, 1, next);
-  return pending.map(({ p }) => p.nick);
-}
-
 function verify(cfg, result) {
   const game = Sky.create(cfg);
   for (const input of result.inputs) game.tick(input);
@@ -101,7 +69,6 @@ async function populate(store, { count = roundsPerPilot, log = console.log } = {
   const list = profiles();
   for (const p of list) await simulate([p.code]);
   const ids = register(store, list);
-  await upgradeGuests(store);
   let added = 0;
   for (let i = 1; i <= count; i++) {
     const nonce = 'opening:v1:' + i;
@@ -129,9 +96,8 @@ async function main() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const store = openStore(path.join(DATA_DIR, 'sky.db'), await loadBotConfig(BOT_CONFIG_FILE));
   try {
-    if (process.argv.includes('--upgrade-only')) {
-      console.log('Updated', await upgradeGuests(store));
-    } else console.log(await populate(store));
+    check(process.argv.length === 2, '初始化脚本不接受参数');
+    console.log(await populate(store));
   } finally {
     store.db.close();
   }
@@ -141,4 +107,4 @@ if (require.main === module)
     console.error(e.message);
     process.exitCode = 1;
   });
-module.exports = { populate, profiles, register, verify, upgradeGuests };
+module.exports = { populate, profiles, register, verify };

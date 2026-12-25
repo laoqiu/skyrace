@@ -10,6 +10,7 @@
 !node_modules/quickjs-emscripten-core/
 !node_modules/quickjs-emscripten-core/**
 !engine.js
+!station.js
 !strategy.js
 !arena-worker.cjs
 !racers/

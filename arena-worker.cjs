@@ -2,20 +2,34 @@
 const { parentPort: port, workerData: job } = require('node:worker_threads');
 const { getQuickJS } = require('quickjs-emscripten');
 const Sky = require('./engine.js');
-const labels = new Set(['追击', '闪避', '绕飞', '拉开', '抢补给', '碎石', '避障', '反弹', '巡航']);
+const labels = new Set([
+  '追击',
+  '闪避',
+  '绕飞',
+  '拉开',
+  '抢补给',
+  '碎石',
+  '破墙',
+  '悬停',
+  '避障',
+  '反弹',
+  '巡航',
+]);
 const adapter = `
 function __readMove(s,id){
  s.me=s.planes[id];s.enemies=s.planes.filter(p=>p.hp>0&&p.id!==id);s.back=s.back[id];
  let m;
  try{m=decide(s)}catch{return 'runtime'}
  if(!m||typeof m!=='object'||Array.isArray(m)||typeof m.then==='function')return 'return';
- if(Object.keys(m).some(k=>!['turn','brake','fire','use','task','bank'].includes(k)))return 'field';
+ if(Object.keys(m).some(k=>!['turn','move','brake','fire','use','task','bank'].includes(k)))return 'field';
  if(!Number.isFinite(m.turn))return 'turn';
  for(const k of ['brake','fire','use'])if(k in m&&typeof m[k]!=='boolean')return k;
- if('task' in m&&!['追击','闪避','绕飞','拉开','抢补给','碎石','避障','反弹','巡航'].includes(m.task))return 'task';
- if(m.bank!=null&&(!Number.isInteger(m.bank.rock)||!Number.isInteger(m.bank.target)))return 'bank';
+ if('task' in m&&!['追击','闪避','绕飞','拉开','抢补给','碎石','破墙','悬停','避障','反弹','巡航'].includes(m.task))return 'task';
+ if('move' in m&&(!m.move||!Number.isFinite(m.move.x)||!Number.isFinite(m.move.y)))return 'move';
+ if(m.bank!=null&&(!Number.isInteger(m.bank.wall??m.bank.rock)||!Number.isInteger(m.bank.target)))return 'bank';
  return JSON.stringify({turn:m.turn,brake:m.brake,fire:m.fire,use:m.use,task:m.task,
-  bank:m.bank==null?null:{rock:m.bank.rock,target:m.bank.target}});
+  move:m.move?{x:m.move.x,y:m.move.y}:undefined,
+  bank:m.bank==null?null:{wall:m.bank.wall,rock:m.bank.rock,target:m.bank.target}});
 }
 `;
 const problems = {
@@ -23,9 +37,10 @@ const problems = {
   runtime: 'decide(s) 内发生异常，请检查空目标、数组和变量',
   return: 'decide(s) 必须同步返回操作对象',
   turn: 'turn 必须是有限数字',
-  field: '返回了未知字段，只允许 turn、fire、brake、use、task、bank',
+  field: '返回了未知字段，只允许 turn、move、fire、brake、use、task、bank',
   task: 'task 必须是规则中列出的战术名称',
-  bank: 'bank 应包含整数 rock 与 target',
+  move: 'move 应包含有限数字 x 和 y',
+  bank: 'bank 应包含整数 wall 与 target',
 };
 for (const k of ['fire', 'brake', 'use']) problems[k] = k + ' 必须是布尔值 true 或 false';
 // Exclude time when the OS suspends this worker. Keep the instruction and match-wide limits.
@@ -92,7 +107,14 @@ function pilot(Q, source) {
         use: !!m.use,
         task: labels.has(m.task) ? m.task : '巡航',
       };
-      if (m.bank && Number.isInteger(m.bank.rock) && Number.isInteger(m.bank.target))
+      if (m.move) {
+        if (!Number.isFinite(m.move.x) || !Number.isFinite(m.move.y)) throw Error(problems.move);
+        const scale = Math.max(1, Math.abs(m.move.x), Math.abs(m.move.y));
+        cmd.move = { x: m.move.x / scale, y: m.move.y / scale };
+      }
+      if (m.bank && Number.isInteger(m.bank.wall) && Number.isInteger(m.bank.target))
+        cmd.bank = { wall: m.bank.wall, target: m.bank.target };
+      else if (m.bank && Number.isInteger(m.bank.rock) && Number.isInteger(m.bank.target))
         cmd.bank = { rock: m.bank.rock, target: m.bank.target };
       return cmd;
     },
@@ -106,6 +128,15 @@ function observation(g, past) {
     zone: g.state.zone && Sky.zoneAt(t + 1),
     planes,
     balls,
+    walls: g.state.walls?.map(({ id, x, y, width, height, type, hp }) => ({
+      id,
+      x,
+      y,
+      width,
+      height,
+      type,
+      hp,
+    })),
     rocks: rocks.map(({ id, x, y, r, hp, big, phase, travel }) => ({
       id,
       x,
@@ -135,7 +166,7 @@ async function run() {
           seed: 39,
           team: Sky.pilots.slice(0, 3),
           loot: true,
-          obstacles: 8,
+          map: 'station',
           rotation: 0,
           competition: true,
         }
@@ -163,6 +194,21 @@ async function run() {
       past.push(frame.planes);
       if (test) {
         if (frame.t >= 48) break;
+        // Cover evasive branches too. A silent opponent left these entirely untested.
+        if (frame.t === 10) {
+          const p = g.state.planes[0];
+          g.state.balls.push({
+            x: p.x + 130,
+            y: p.y + 20,
+            vx: -420,
+            vy: 0,
+            owner: 1,
+            id: ++g.state.uid,
+            bounce: 0,
+            end: frame.t + 32,
+            damage: 16,
+          });
+        }
         if (frame.t % 8 === 0) g.state.planes[0].item = Object.keys(Sky.skills)[frame.t / 8 - 1] || '';
         continue;
       }

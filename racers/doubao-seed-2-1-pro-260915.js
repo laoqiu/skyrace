@@ -1,119 +1,232 @@
 function decide(s){
-"use strict";
-const n=s.t+1,p=s.me,es=s.enemies,rs=s.rocks,bs=s.balls,W=1200,H=760;
-function cl(v,l,h){return v<l?l:v>h?h:v;}
-function ad(x){return Math.atan2(Math.sin(x),Math.cos(x));}
-function sh(q,t){return !!(q.buffs&&q.buffs.shield>t);}
-function bo(q,t){return !!(q.buffs&&q.buffs.boost>t);}
-function vel(q){const v=bo(q,n)?168:112;return{x:Math.cos(q.a)*v+(q.kickX||0),y:Math.sin(q.a)*v+(q.kickY||0)};}
-function move(q,t,br,use){
- const shield=sh(p,n)||(use&&p.item==="shield"),boost=bo(p,n)||(use&&p.item==="boost");
- let om=q.omega+cl(cl(t,-1,1)*5.2-q.omega,-1.8,1.8),a=q.a+om/40,x=q.x,y=q.y;
- if(p.recallAt!==n){const v=(boost?168:112)*(br?.68:1);x+=(Math.cos(a)*v+(q.kickX||0))/40;y+=(Math.sin(a)*v+(q.kickY||0))/40;}
- x=cl(x,24,W-24);y=cl(y,24,H-24);
- for(let i=0;i<rs.length;i++){const r=rs[i],dx=x-r.x,dy=y-r.y,d=Math.hypot(dx,dy)||.01,m=r.r+24;if(d<m){x=r.x+dx/d*m;y=r.y+dy/d*m;}}
- return{x,y,a,om,shield,boost};
+'use strict';
+const n=s.t+1,p=s.me,z=s.zone,W=s.walls||[],B=s.balls||[],E=s.enemies||[],D=s.drops||[];
+const TAU=Math.PI*2,RAD=24;
+const clamp=(v,l,h)=>v<l?l:v>h?h:v;
+const ang=d=>Math.atan2(Math.sin(d),Math.cos(d));
+const dst=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const shield=o=>!!(o.buffs&&o.buffs.shield>n);
+const boosted=o=>!!(o.buffs&&o.buffs.boost>n);
+let mx=0,my=0,task='巡航',fire=false,use=false,bank=null;
+function insideRect(x,y,w,h,px,py,r){return px>x-r&&px<x+w+r&&py>y-r&&py<h+r;}
+function blockedAt(x,y){
+ if(!(x>23.99&&x<1176.01&&y>23.99&&y<736.01))return true;
+ for(let i=0;i<W.length;i++){const q=W[i];if(insideRect(q.x,q.y,q.width,q.height,x,y,RAD))return true;}
+ return false;
 }
-function cpa(px,py,vx,vy,ux,uy,max){
- const rx=ux-px,ry=uy-py,vv=vx*vx+vy*vy,tt=vv>1e-9?cl(-(rx*vx+ry*vy)/vv,0,max):0;
- return Math.hypot(rx+vx*tt,ry+vy*tt);
-}
-let T=null,tv=1e18;
-for(let i=0;i<es.length;i++){const e=es[i],d=Math.hypot(e.x-p.x,e.y-p.y),ang=Math.abs(ad(Math.atan2(e.y-p.y,e.x-p.x)-p.a));
- let sc=d+ang*70;if(sh(e,n))sc+=260;if(e.hp<55)sc-=70;if(e.hp<30)sc-=80;
- if(sc<tv){tv=sc;T=e;}}
-let threat=0,ux=0,uy=0;
-const pv=vel(p);
-for(let i=0;i<bs.length;i++){const w=bs[i];
- if(w.owner===p.id&&!w.bounce)continue;
- let wx=w.x,wy=w.y;
- if(w.owner!==p.id&&!w.bounce){wx+=w.vx*.04;wy+=w.vy*.04;}
- const d0=Math.hypot(wx-p.x,wy-p.y);if(d0>260)continue;
- const c=cpa(p.x,p.y,w.vx-pv.x,w.vy-pv.y,wx,wy,.75);
- if(c<24){const level=(24-c)*3+d0*.015;if(level>threat){threat=level;ux=wx-p.x;uy=wy-p.y;}}
-}
-let cr=0,cx=0,cy=0;
-for(let i=0;i<es.length;i++){const e=es[i],v=vel(e),c=cpa(p.x,p.y,v.x-pv.x,v.y-pv.y,e.x,e.y,.85);
- if(c<31){const z=(31-c)*3.2;if(z>cr){cr=z;cx=e.x-p.x;cy=e.y-p.y;}}}
-let rr=0,rx=0,ry=0;
-for(let i=0;i<rs.length;i++){const r=rs[i],d=Math.hypot(p.x-r.x,p.y-r.y)-(r.r+24);
- if(d<46){const z=(46-d)*1.25;if(z>rr){rr=z;rx=p.x-r.x;ry=p.y-r.y;}}}
-const edge=28-Math.min(p.x,p.y,W-p.x,H-p.y);
-let avoid=0,sa=0;
-if(threat>0){avoid=1;sa=Math.atan2(uy,ux)+(ux*pv.y-uy*pv.x>=0?-.95:.95);}
-if(cr>threat*.7){avoid=1;const aa=Math.atan2(cy,cx)+(cx*pv.y-cy*pv.x>=0?-1.05:1.05);if(cr>threat){sa=aa;}else sa=ad(sa+aa)*.5;}
-if(rr>8&&rr>threat*.35){avoid=1;const aa=Math.atan2(ry,rx);sa=threat?ad(sa+aa)*.5:aa;}
-if(edge>0){avoid=1;let ea;
- if(p.x<40)ea=0;else if(p.x>W-40)ea=Math.PI;else if(p.y<40)ea=Math.PI/2;else ea=-Math.PI/2;
- sa=threat||cr?ad(sa+ea)*.5:ea;rr+=edge;}
-const danger=threat>12||cr>22||rr>20;
-let use=false;
-function canUse(k){return p.item===k&&n-p.pickedAt>=20&&p.recallAt===0;}
-if(canUse("shield")&&(threat>10||cr>18||(T&&Math.hypot(T.x-p.x,T.y-p.y)<105)))use=true;
-if(canUse("rewind")&&n>=120&&s.back&&(p.hp<24||(p.hp<45&&threat>20)))use=true;
-let drop=null,dd=1e9;
-for(let i=0;i<s.drops.length;i++){const z=s.drops[i];if(z.end<=n)continue;const d=Math.hypot(z.x-p.x,z.y-p.y);
- if((!p.item||d<70)&&d<dd&&d<330){dd=d;drop=z;}}
-let turn=0,brake=false,task=T?"追击":"巡航";
-if(avoid){
- turn=cl(ad(sa-p.a)*2.25-p.omega*.22,-1,1);
- brake=(threat>22||cr>25)&&Math.abs(ad(sa-p.a))>.65;
- task=rr>20?"避障":(cr>0?"闪避":"闪避");
-}else if(T){
- const v=vel(T),dist=Math.hypot(T.x-p.x,T.y-p.y),tm=cl(dist/420,0,1.2);
- const gx=T.x+v.x*tm,gy=T.y+v.y*tm,b=Math.atan2(gy-p.y,gx-p.x);
- let desired=b;
- if(!sh(T,n)&&dist>120&&dist<520){const side=((p.id-T.id+3)%3-1)||1;desired=b+side*.22;}
- if(dist<95)desired=b+(.55+(p.id%2)*.25);
- turn=cl(ad(desired-p.a)*2.1-p.omega*.18,-1,1);
- brake=dist<105&&Math.abs(ad(b-p.a))>.45;
- task=dist<130?"绕飞":"追击";
-}else if(drop){
- const a=Math.atan2(drop.y-p.y,drop.x-p.x);turn=cl(ad(a-p.a)*2.2-p.omega*.15,-1,1);task="抢补给";
-}else{
- let wa=0.004;
- if(p.x<120)wa=0;else if(p.x>W-120)wa=Math.PI;else if(p.y<100)wa=Math.PI/2;else if(p.y>H-100)wa=-Math.PI/2;
- turn=cl(ad(wa-p.a)*1.4-p.omega*.25,-1,1);task="巡航";
-}
-if(drop&&!avoid&&dd<300&&(!p.item||dd<90)){
- const a=Math.atan2(drop.y-p.y,drop.x-p.x);turn=cl(ad(a-p.a)*2.3-p.omega*.15,-1,1);
- if(dd<80)brake=true;task="抢补给";
-}
-const cur=move(p,turn,brake,use);
-if(canUse("boost")&&!danger&&p.recallAt===0&&(!drop||dd>220)&&(!T||Math.hypot(T.x-p.x,T.y-p.y)>160))use=true;
-let fire=false,bank=null;
-function lead(e,c){
- const v=vel(e),ox=c.x+Math.cos(c.a)*23,oy=c.y+Math.sin(c.a)*23;let gx=e.x,gy=e.y,t=.3;
- for(let k=0;k<3;k++){
-  const dx=gx-ox,dy=gy-oy,A=v.x*v.x+v.y*v.y-176400,B=2*(dx*v.x+dy*v.y),C=dx*dx+dy*dy,D=B*B-4*A*C;
-  if(D<0)return null;let rt=(-B-Math.sqrt(D))/(2*A);if(!(rt>=0))rt=(-B+Math.sqrt(D))/(2*A);
-  if(!(rt>=0&&rt<3.8))return null;t=rt;gx=e.x+v.x*rt;gy=e.y+v.y*rt;
+function norm(x,y){const l=Math.hypot(x,y)||1;return{x:x/l,y:y/l};}
+function steer(des,ks){return clamp((ang(des-p.a)-p.omega*.11)*ks,-1,1);}
+function segBlock(x1,y1,x2,y2){
+ const L=Math.hypot(x2-x1,y2-y1);
+ if(L<.01)return blockedAt(x2,y2);
+ const st=Math.min(12,Math.max(1,Math.ceil(L/7)));
+ for(let i=1;i<=st;i++){
+  const t=i/st;
+  if(blockedAt(x1+(x2-x1)*t,y1+(y2-y1)*t))return true;
  }
- return{x:gx,y:gy,t,err:ad(Math.atan2(gy-oy,gx-ox)-c.a),ox,oy};
+ return false;
 }
-if(T){const L=lead(T,cur),d=Math.hypot(T.x-cur.x,T.y-cur.y),can=p.fireWait<=1&&(p.slots>0||p.reload===1);
- if(L&&can&&Math.abs(L.err)<.075&&d<820&&!sh(T,n+cl(L.t*40,0,120))){
-  let blocked=false,safe=true;
-  for(let i=0;i<rs.length;i++){const r=rs[i],od=Math.hypot(L.ox-r.x,L.oy-r.y);
-   if(od<r.r+42)blocked=true;
-   if(od<560&&typeof shotReflectionAngle==="function"){let an=null;try{an=shotReflectionAngle(r,{x:L.ox,y:L.oy},cur.a);}catch(e){}
-    if(an!==null){const st=Math.max(0,L.t*40-4),sx=L.ox+Math.cos(an)*10.5*st,sy=L.oy+Math.sin(an)*10.5*st;if(Math.hypot(sx-cur.x,sy-cur.y)<80)safe=false;}}
-  }
-  if(safe)fire=!blocked;
-  if(blocked&&safe){let bk=null,bv=1e9;
-   for(let i=0;i<rs.length;i++){const r=rs[i];if(r.hp===1)continue;let an=null;try{an=shotReflectionAngle(r,{x:L.ox,y:L.oy},cur.a);}catch(e){}
-    if(an===null)continue;
-    for(let j=0;j<es.length;j++){const e=es[j];if(sh(e,n+28))continue;const wt=cl(Math.hypot(e.x-L.ox,e.y-L.oy)/420,0,2),v=vel(e),ex=e.x+v.x*wt,ey=e.y+v.y*wt;
-     const er=Math.abs(ad(Math.atan2(ey-r.y,ex-r.x)-an));if(er<.22){const val=er+Math.hypot(e.x-cur.x,e.y-cur.y)*.002;if(val<bv){bv=val;bk={rock:r.id,target:e.id};}}
-   }}
-   if(bk){bank=bk;fire=true;}
+const outside=z.closed||p.x<z.left||p.x>z.right||p.y<z.top||p.y>z.bottom;
+const speed=(boosted(p)?168:112)*(outside?.5:1);
+function add(vx,vy,w){
+ const l=Math.hypot(vx,vy)||1;
+ mx+=vx/l*w;my+=vy/l*w;
+}
+function toward(x,y,w,stop){
+ const dx=x-p.x,dy=y-p.y,d=Math.hypot(dx,dy);
+ if(d<(stop||0)){add(-p.vx/(speed||1),-p.vy/(speed||1),w);return;}
+ add(dx/(d||1),dy/(d||1),w);
+}
+function away(x,y,w){
+ const dx=p.x-x,dy=p.y-y,d=Math.hypot(dx,dy)||1;
+ add(dx/d,dy/d,w);
+}
+function wallPush(x,y){
+ let vx=0,vy=0;
+ if(x<82)vx+=82-x;
+ if(x>1118)vx-=x-1118;
+ if(y<82)vy+=82-y;
+ if(y>678)vy-=y-678;
+ for(let i=0;i<W.length;i++){
+  const q=W[i],cx=clamp(x,q.x,q.x+q.width),cy=clamp(y,q.y,q.y+q.height);
+  let dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy);
+  if(d<70){
+   if(d<.01){d=.01;dx=q.x+q.width/2-x;dy=q.y+q.height/2-y;}
+   const f=(70-d)*(q.type==='armor'?1.25:.9);
+   vx+=dx/d*f;vy+=dy/d*f;
   }
  }
+ return norm(vx,vy);
 }
-if(canUse("laser")&&T&&!use){const d=Math.hypot(T.x-cur.x,T.y-cur.y),e=Math.abs(ad(Math.atan2(T.y-cur.y,T.x-cur.x)-cur.a));if(e<.08&&d<560&&!sh(T,n))use=true;}
-if(canUse("spread")&&T&&!use){const d=Math.hypot(T.x-cur.x,T.y-cur.y);if(d<265&&Math.abs(ad(Math.atan2(T.y-cur.y,T.x-cur.x)-cur.a))<.21&&!sh(T,n))use=true;}
-if(use&&(p.item==="shield"||p.item==="boost"||p.item==="rewind")){const c2=move(p,turn,brake,true);if(Math.hypot(c2.x-cur.x,c2.y-cur.y)>0){/* no-op */}}
-if(fire){task=bank?"反弹":"追击";}else if(task==="追击"&&T&&Math.hypot(T.x-cur.x,T.y-cur.y)<150)task="绕飞";
-const R={turn:cl(turn,-1,1),fire:fire,brake:!!brake,use:use,task:task};
-if(bank)R.bank=bank;
-return R;}
+let target=null,best=1e18;
+for(let i=0;i<E.length;i++){
+ const q=E[i],d=dst(p,q);
+ let sc=d+(shield(q)?230:0)+q.hp*.9;
+ if(q.hp<34&&!shield(q))sc-=125;
+ if(d<90)sc-=25;
+ if(sc<best){best=sc;target=q;}
+}
+for(let i=0;i<B.length;i++){
+ const b=B[i];
+ if(b.owner===p.id&&b.bounce===0)continue;
+ const rx=b.x-p.x,ry=b.y-p.y,u=b.vx-p.vx,v=b.vy-p.vy,den=u*u+v*v;
+ const t=den>0?clamp(-(rx*u+ry*v)/den,0,.42):0;
+ const cx=rx+u*t,cy=ry+v*t,d=Math.hypot(cx,cy);
+ if(d<32){
+  let ax=0,ay=0;
+  if(Math.abs(u)>Math.abs(v))ay=cy>=0?-1:1;else ax=cx>=0?-1:1;
+  if(d<11){const l=Math.hypot(rx,ry)||1;ax=-rx/l;ay=-ry/l;}
+  add(ax,ay,6.2);task='闪避';
+ }
+}
+for(let i=0;i<E.length;i++){
+ const q=E[i],d=dst(p,q);
+ if(d<62){
+  const dx=p.x-q.x,dy=p.y-q.y;
+  add(dx/(d||1),dy/(d||1),d<35?7.5:3.8);
+  if(!shield(p)&&d<49)task='闪避';
+ }
+}
+if(p.blockedTicks>0){
+ const wv=wallPush(p.x,p.y);add(wv.x,wv,5.4);
+ if(p.blockedTicks>1)add(-p.vx/(speed||1),-p.vy/(speed||1),2.6);
+ task='避障';
+}
+function zoneGoal(){
+ if(z.closed)return{x:600,y:380,w:.12};
+ const m=62,x=clamp(p.x,z.left+m,z.right-m),y=clamp(p.y,z.top+m,z.bottom-m);
+ let w=.18;
+ if(outside)w=3.8;
+ else if(p.x<z.left+108||p.x>z.right-108||p.y<z.top+84||p.y>z.bottom-84)w=.85;
+ if(z.moving)w+=.55;
+ return{x,y,w};
+}
+const zg=zoneGoal();
+if(z.closed)away(600,380,.22);else toward(zg.x,zg.y,zg.w,18);
+if(outside&&!z.closed)task='避障';
+let drop=null,ds=1e18;
+for(let i=0;i<D.length;i++){
+ const d=D[i],dd=dst(p,d);
+ let val=dd-(d.kind==='shield'?105:d.kind==='rewind'?58:d.kind==='laser'?48:d.kind==='boost'?36:28);
+ if(p.item)val+=105;
+ if(d.end-n>70&&val<ds){ds=val;drop=d;}
+}
+if(drop&&ds<280&&!z.closed){toward(drop.x,drop.y,1.38,24);task='抢补给';}
+if(target){
+ const d=dst(p,target),dx=target.x-p.x,dy=target.y-p.y;
+ if(d>128){add(dx/(d||1),dy/(d||1),.56);if(task==='巡航')task='追击';}
+ else if(d<76){add(-dx/(d||1),-dy/(d||1),.82);if(task==='巡航')task='拉开';}
+ else{
+  let sv=norm(-dy,dx);
+  if(((p.id*31+n*7)%190)>95){sv.x=-sv.x;sv.y=-sv.y;}
+  add(sv.x,sv.y,.86);if(task==='巡航')task='绕飞';
+ }
+}
+const wv2=wallPush(p.x,p.y);
+add(wv2.x,wv2,.58);
+function lead(q){
+ let bt=2,bs=1e18,bx=q.x,by=q.y;
+ for(let t=2;t<=66;t++){
+  const qx=q.x+q.vx*t/40,qy=q.y+q.vy*t/40,l=Math.hypot(qx-p.x,qy-p.y);
+  const sc=Math.abs(l-10.5*t)+t*.16;
+  if(sc<bs){bs=sc;bt=t;bx=qx;by=qy;}
+ }
+ return{x:bx,y:by,t:bt};
+}
+function wallAtRay(x,y,id){
+ for(let i=0;i<W.length;i++){
+  const q=W[i];
+  if(q.id===id&&insideRect(q.x,q.y,q.width,q.height,x,y,7))return q;
+ }
+ return null;
+}
+let turn=0,aim=0,leadData=null,direct=false,chosen=null;
+if(target){
+ leadData=lead(target);
+ aim=Math.atan2(leadData.y-p.y,leadData.x-p.x);
+ direct=Math.hypot(leadData.x-p.x,leadData.y-p.y)>28&&!segBlock(p.x,p.y,leadData.x,leadData.y);
+ if(!direct&&typeof shotReflectionAngle==='function'){
+  for(let i=0;i<W.length&&!chosen;i++){
+   const wl=W[i];
+   const base=Math.atan2(wl.y+wl.height/2-p.y,wl.x+wl.width/2-p.x);
+   for(let k=-3;k<=3&&!chosen;k++){
+    const ia=base+k*.16,rf=shotReflectionAngle(wl,{x:p.x,y:p.y},ia);
+    if(rf===null||rf===undefined)continue;
+    const hx=p.x+Math.cos(ia)*190,hy=p.y+Math.sin(ia)*190;
+    if(!wallAtRay(hx,hy,wl.id))continue;
+    const tx=hx+Math.cos(rf)*280,ty=hy+Math.sin(rf)*280;
+    if(segBlock(hx,hy,tx,ty))continue;
+    if(Math.hypot(target.x-tx,target.y-ty)<88)chosen={wall:wl.id,angle:ia};
+   }
+  }
+ }
+ if(chosen){aim=chosen.angle;bank={wall:chosen.wall,target:target.id};}
+ turn=steer(aim,2.35);
+ const ammo=p.fireWait<=1&&(p.slots>0||p.reload===1);
+ const err=Math.abs(ang(aim-p.a));
+ if(ammo&&err<(chosen?.17:.23)&&leadData.t<61&&(direct||chosen)&&!shield(target))fire=true;
+}
+function future(c){
+ let vx=p.vx,vy=p.vy;
+ const l=Math.hypot(c.x,c.y)||1,cx=c.x/l*speed,cy=c.y/l*speed;
+ let dx=cx-vx,dy=cy-vy,dl=Math.hypot(dx,dy)||1;
+ const st=Math.min(1,speed/10/dl);
+ vx+=dx*st;vy+=dy*st;
+ const cap=Math.max(1,Math.hypot(vx,vy)/(speed||1));vx/=cap;vy/=cap;
+ let x=p.x+vx/20,y=p.y+vy/20,pen=0;
+ if(blockedAt(x,y)){
+  x=p.x+vx/40;y=p.y+vy/40;
+  if(blockedAt(x,y)){x=p.x;y=p.y;pen=50;}
+ }
+ return{x,y,pen};
+}
+if(target&&Math.hypot(mx,my)>0){
+ const c=[{x:mx,y:my},{x:mx*.7,y:my*.7},{x:-mx*.25,y:-my*.25},{x:p.vx/(speed||1),y:p.vy/(speed||1)},{x:0,y:0}];
+ let bs=-1e18,bc=c[0];
+ for(let i=0;i<c.length;i++){
+  const f=future(c[i]);
+  let sc=dst(f,target)-f.pen*40;
+  if(!z.closed&&f.x>=z.left&&f.x<=z.right&&f.y>=z.top&&f.y<=z.bottom)sc-=22;else sc+=58;
+  for(let j=0;j<B.length;j++){
+   const b=B[j];
+   if(b.owner===p.id&&b.bounce===0)continue;
+   const rx=b.x-f.x,ry=b.y-f.y,u=b.vx-p.vx,v=b.vy-p.vy,den=u*u+v*v;
+   const t=den?clamp(-(rx*u+ry*v)/den,0,.42):0,d=Math.hypot(rx+u*t,ry+v*t);
+   if(d<35)sc+=(35-d)*5.5;
+  }
+  if(sc>bs){bs=sc;bc=c[i];}
+ }
+ mx=bc.x;my=bc.y;
+}
+if(!(Number.isFinite(mx)&&Number.isFinite(my))){mx=0;my=0;}
+const ml=Math.hypot(mx,my);
+if(ml>1){mx=mx/ml;my=my/ml;}
+if(p.item==='shield'&&n-p.pickedAt>=20){
+ let danger=p.hp<48||(target&&dst(p,target)<108);
+ for(let i=0;i<B.length;i++){
+  const b=B[i];
+  if(b.owner===p.id)continue;
+  const rx=b.x-p.x,ry=b.y-p.y,u=b.vx-p.vx,v=b.vy-p.vy,den=u*u+v*v;
+  const t=den?clamp(-(rx*u+ry*v)/den,0,.35):0;
+  if(Math.hypot(rx+u*t,ry+v*t)<37)danger=true;
+ }
+ for(let i=0;i<E.length;i++)if(dst(p,E[i])<45)danger=true;
+ if(danger)use=true;
+}
+if(p.item==='boost'&&n-p.pickedAt>=20&&(outside||(target&&dst(p,target)>170)||(drop&&dst(p,drop)<280)))use=true;
+if(p.item==='spread'&&target&&n-p.pickedAt>=20&&p.fireWait<=1&&p.slots>0&&dst(p,target)<280&&Math.abs(ang(Math.atan2(target.y-p.y,target.x-p.x)-p.a))<.18)use=true;
+if(p.item==='laser'&&target&&n-p.pickedAt>=20){
+ const clear=!segBlock(p.x,p.y,target.x,target.y);
+ const err=Math.abs(ang(Math.atan2(target.y-p.y,target.x-p.x)-p.a));
+ if(clear&&err<.12&&dst(p,target)<540&&!shield(target))use=true;
+}
+if(p.item==='rewind'&&!p.recallAt&&n>=140&&n-p.pickedAt>=20&&s.back){
+ const b=s.back;
+ const safe=!blockedAt(b.x,b.y)&&(z.closed||(b.x>=z.left&&b.x<=z.right&&b.y>=z.top&&b.y<=z.bottom));
+ if(safe&&(p.hp<36||(p.hp<58&&outside&&p.zoneTicks>10)))use=true;
+}
+if(use&&p.item==='laser')fire=false;
+const ret={turn:clamp(turn,-1,1),move:{x:mx,y:my},fire:fire,use:use,task:task};
+if(bank&&fire)ret.bank=bank;
+return ret;
+}

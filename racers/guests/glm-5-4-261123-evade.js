@@ -1,95 +1,179 @@
 function decide(s){
-const n=s.t+1,p=s.me;
-const clamp=(v,l,h)=>v<l?l:v>h?h:v;
+const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 const wrap=d=>Math.atan2(Math.sin(d),Math.cos(d));
-if(!s.enemies.length){
-let turn=0;
-for(const r of s.rocks){const d=Math.hypot(r.x-p.x,r.y-p.y);if(d<r.r+120){const ang=Math.atan2(p.y-r.y,p.x-r.x);turn=clamp(wrap(ang-p.a)*2-p.omega*0.2,-1,1);break;}}
-return{turn:clamp(turn,-1,1),task:"巡航"};}
-const boosted=(p.buffs&&p.buffs.boost>n);
-const spd=boosted?168:112;
-const mvx=Math.cos(p.a)*spd/40,mvy=Math.sin(p.a)*spd/40;
-const th=[];
-for(const b of s.balls){
-const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy);
-if(d>340)continue;
-const ux=b.vx/40-mvx,uy=b.vy/40-mvy,uu=ux*ux+uy*uy+1e-9;
-const t=clamp(-(dx*ux+dy*uy)/uu,0,30);
-const cx=dx+ux*t,cy=dy+uy*t,md=Math.hypot(cx,cy);
-if(md<60)th.push({x:b.x,y:b.y,vx:b.vx/40,vy:b.vy/40,rr:30,ball:true});
-}
-let q=null,qd=1e9;
-for(const e of s.enemies){const d=Math.hypot(e.x-p.x,e.y-p.y);if(d<qd){qd=d;q=e;}}
-for(const e of s.enemies){
+const p=s.me,n=s.t+1;
+const foes=s.enemies||[],walls=s.walls||[],balls=s.balls||[];
+let mx=0,my=0,fire=false,use=false;
+// ---- 选敌：近距离优先，血少加权 ----
+let q=null,bd=1e9;
+for(const e of foes){
 const d=Math.hypot(e.x-p.x,e.y-p.y);
+const sc=d+(e.hp<30?-60:0);
+if(sc<bd){bd=sc;q=e;}
+}
+const qd=q?Math.hypot(q.x-p.x,q.y-p.y):1e9;
+// ---- 来弹威胁评估 ----
+let thr=0,tx=0,ty=0;
+for(const b of balls){
+if(b.owner===p.id&&!(b.bounce>0))continue;
+const rx=b.x-p.x,ry=b.y-p.y,ux=b.vx-p.vx,uy=b.vy-p.vy;
+const uu=ux*ux+uy*uy;if(uu<1)continue;
+const t=clamp(-(rx*ux+ry*uy)/uu,0,0.7);
+const cx=rx+ux*t,cy=ry+uy*t,d=Math.hypot(cx,cy);
+if(d<38){
+const w=(38-d)/38*(1.1-t*1.1);
+if(w>0){
+thr+=w;
+const L=Math.hypot(ux,uy)||1;
+// 横向闪避 + 远离最近点
+tx+=-uy/L*w;ty+=ux/L*w;
+if(d>0.5){tx-=cx/d*w;ty-=cy/d*w;}
+// 顺弹向拉开一点
+tx+=ux/L*w*0.5;ty+=uy/L*w*0.5;
+}
+}
+}
+// ---- 撞机与对手瞄准规避 ----
+let cd=1e9;
+const sh=p.buffs&&p.buffs.shield&&p.buffs.shield>n;
+for(const e of foes){
+const dx=e.x-p.x,dy=e.y-p.y,d=Math.hypot(dx,dy);
+if(d<cd)cd=d;
+if(d<100){
+const esh=e.buffs&&e.buffs.shield&&e.buffs.shield>n;
+if((!sh)||esh){
+const w=(100-d)/100*1.4;
+if(d>1){tx+=dx/d*w;ty+=dy/d*w;}
+if(d<70)thr+=0.4;
+}
+}
+// 对手机头对准我且可能开火 -> 提前横移
+if(d>60&&d<460){
 const aimErr=Math.abs(wrap(Math.atan2(p.y-e.y,p.x-e.x)-e.a));
-if(d<170||(d<300&&aimErr<0.25)){
-th.push({x:e.x,y:e.y,vx:Math.cos(e.a)*112/40,vy:Math.sin(e.a)*112/40,rr:42,plane:true});
+if(aimErr<0.3&&(e.slots>0||e.reload===1)){
+const px=-dy/(d||1),py=dx/(d||1);
+const sgn=(p.id+e.id)%2?1:-1;
+const w=1-d/500;
+tx+=px*sgn*w;ty+=py*sgn*w;thr+=0.4;
 }
 }
-for(const r of s.rocks){
-const d=Math.hypot(r.x-p.x,r.y-p.y);
-if(d<r.r+160)th.push({x:r.x,y:r.y,vx:r.vx/40,vy:r.vy/40,rr:r.r+26,rock:true});
 }
-function sim(turn,brake){
-let x=p.x,y=p.y,a=p.a,om=p.omega,md=1e9;
-const v=spd*(brake?0.68:1);
-for(let i=1;i<=20;i++){
-const w=om+clamp(clamp(turn,-1,1)*5.2-om,-1.8,1.8);
-a+=w/40;om=w;
-x+=Math.cos(a)*v/40;y+=Math.sin(a)*v/40;
-x=clamp(x,24,1176);y=clamp(y,24,736);
-const wall=Math.min(x-24,1176-x,y-24,736-y);
-if(wall<40)md=Math.min(md,wall+40);
-for(let j=0;j<th.length;j++){const t=th[j];
-const d=Math.hypot(t.x+t.vx*i-x,t.y+t.vy*i-y)-t.rr;
-if(d<md)md=d;
-if(md<-30)return md;}
+// ---- 墙体排斥与破墙推进 ----
+let wallAhead=false;
+if(q&&qd<400){
+const dx=(q.x-p.x)/qd,dy=(q.y-p.y)/qd;
+for(let i=30;i<qd;i+=24){
+const x=p.x+dx*i,y=p.y+dy*i;
+for(const w of walls){
+if(x>w.x-8&&x<w.x+w.width+8&&y>w.y-8&&y<w.y+w.height+8){
+if(w.type==="armor"){wallAhead="armor";}else if(wallAhead!==true){wallAhead=true;}
 }
-return md;
 }
-const base=sim(0,false);
-let bt=0,bb=false,best=base;
-if(base<70){
-const cands=[[-1,false],[1,false],[-1,true],[1,true],[-0.6,false],[0.6,false],[0,true]];
-for(const c of cands){const sc=sim(c[0],c[1])-(c[0]!==0?4:0)-(c[1]?3:0);
-if(sc>best+0.5){best=sc;bt=c[0];bb=c[1];}}
+if(wallAhead==="armor")break;
 }
-const dodge=best<70;
-let turn=dodge?bt:0,brake=dodge?bb:false,fire=false,use=false,task=dodge?"闪避":"追击";
-let aim=p.a;
+}
+for(const w of walls){
+const m=30,l=w.x-m,r=w.x+w.width+m,t2=w.y-m,b2=w.y+w.height+m;
+if(p.x>l&&p.x<r&&p.y>t2&&p.y<b2){
+const pl=p.x-l,pr=r-p.x,pt=p.y-t2,pb=b2-p.y;
+const mn=Math.min(pl,pr,pt,pb);
+if(mn===pl)tx-=1.6;else if(mn===pr)tx+=1.6;
+else if(mn===pt)ty-=1.6;else ty+=1.6;
+}
+}
+// ---- 边界与安全区 ----
+const z=s.zone;
+if(p.x<56)tx+=1;if(p.x>1144)tx-=1;if(p.y<56)ty+=1;if(p.y>704)ty-=1;
+let outRisk=0;
+if(z.closed){outRisk=1.6;}
+else{
+const mn=Math.min(p.x-z.left,z.right-p.x,p.y-z.top,z.bottom-p.y);
+if(mn<60){outRisk=mn<10?2.2:1.1;
+const cx=(z.left+z.right)/2,cy=(z.top+z.bottom)/2;
+const dx=cx-p.x,dy=cy-p.y,L=Math.hypot(dx,dy)||1;
+tx+=dx/L*outRisk;ty+=dy/L*outRisk;
+}
+}
+if(p.zoneTicks>12){outRisk=2.4;
+const cx=(z.left+z.right)/2,cy=(z.top+z.bottom)/2;
+const dx=cx-p.x,dy=cy-p.y,L=Math.hypot(dx,dy)||1;
+tx+=dx/L;ty+=dy/L;
+}
+// ---- 道具拾取 ----
+let grab=null,gd=1e9;
+if(!p.item){
+for(const d of s.drops||[]){
+const L=Math.hypot(d.x-p.x,d.y-p.y);
+if(L>560||L>gd)continue;
+let contested=false;
+for(const e of foes){if(Math.hypot(d.x-e.x,d.y-e.y)<L*0.7)contested=true;}
+const sc=L+(contested?220:0)+(d.kind==="shield"?-40:0);
+if(sc<gd){gd=sc;grab=d;}
+}
+}
+if(grab){
+const dx=grab.x-p.x,dy=grab.y-p.y,L=Math.hypot(dx,dy)||1;
+const w=1/Math.max(0.6,L/300);
+tx+=dx/L*w;ty+=dy/L*w;
+}
+// ---- 追击/拉开距离 ----
 if(q){
-let dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy);
-const evx=Math.cos(q.a)*112,evy=Math.sin(q.a)*112;
-let t=d/420,ax=q.x,ay=q.y;
-for(let i=0;i<3;i++){ax=q.x+evx*t;ay=q.y+evy*t;t=Math.hypot(ax-p.x,ay-p.y)/420;}
-aim=Math.atan2(ay-p.y,ax-p.x);
-if(!dodge){turn=clamp(wrap(aim-p.a)*3-p.omega*0.25,-1,1);}
-const w=p.omega+clamp(clamp(turn,-1,1)*5.2-p.omega,-1.8,1.8);
-const a1=p.a+w/40;
-const err=Math.abs(wrap(aim-a1));
-let blocked=false;
-const mx=p.x+Math.cos(a1)*23,my=p.y+Math.sin(a1)*23;
-const L=Math.hypot(ax-mx,ay-my);
-for(const r of s.rocks){
-const u=((r.x-mx)*(ax-mx)+(r.y-my)*(ay-my))/(L*L+1e-9);
-if(u>0.02&&u<0.98){const cx=mx+(ax-mx)*u,cy=my+(ay-my)*u;
-if(Math.hypot(r.x-cx,r.y-cy)<r.r+8){blocked=true;break;}}
+const dx=(q.x-p.x)/(qd||1),dy=(q.y-p.y)/(qd||1);
+let want;
+if(sh)want=qd>90?1:0.4;
+else if(qd>340)want=1;
+else if(qd<150)want=-0.75;
+else want=0.1;
+mx=dx*want;my=dy*want;
+}
+mx+=tx*(0.65+thr*0.5);my+=ty*(0.65+thr*0.5);
+const mlen=Math.hypot(mx,my);
+if(mlen>1){mx/=mlen;my/=mlen;}
+// ---- 贴墙/卡死脱困 ----
+if(p.blockedTicks>4){
+const sgn=((s.t>>4)%2)?1:-1;
+mx=-Math.sin(p.a)*sgn+ (p.x<600?0.4:-0.4);
+my=Math.cos(p.a)*sgn*0.6;
+}
+// ---- 瞄准与开火 ----
+let turn=0,err=0,los=true;
+if(q){
+let t=qd/420;
+for(let i=0;i<3;i++){
+const fx=q.x+q.vx*t-p.x,fy=q.y+q.vy*t-p.y;
+t=Math.hypot(fx,fy)/420;
+}
+const ta=Math.atan2(q.y+q.vy*t-p.y,q.x+q.vx*t-p.x);
+const w0=p.omega+clamp(clamp(wrap(ta-p.a)*3,-1,1)*5.2-p.omega,-1.8,1.8);
+err=wrap(ta-(p.a+w0/40));
+turn=clamp(clamp(err*3-p.omega*0.1,-1,1),-1,1);
+// 视线检查
+if(qd<640){
+for(let i=1;i<7;i++){
+const x=p.x+(q.x-p.x)*i/7,y=p.y+(q.y-p.y)*i/7;
+for(const wl of walls){
+if(x>wl.x-6&&x<wl.x+wl.width+6&&y>wl.y-6&&y<wl.y+wl.height+6){
+los=false;break;
+}
+}
+if(!los)break;
+}
 }
 const ammo=p.fireWait<=1&&(p.slots>0||p.reload===1);
-if(ammo&&!blocked&&err<0.10&&d<500)fire=true;
-if(ammo&&!blocked&&err<0.16&&d<200)fire=true;
-if(p.item&&n-p.pickedAt>=20&&p.recallAt===0){
-const it=p.item;
-if(it==="shield"&&(best<55||((p.buffs&&p.buffs.shield<=n)&&th.some(t=>t.ball)&&best<80)))use=true;
-else if(it==="laser"&&err<0.06&&d<800&&!blocked&&qd>60)use=true;
-else if(it==="spread"&&err<0.12&&d<260&&!blocked)use=true;
-else if(it==="boost"&&qd>380&&th.length===0)use=true;
-else if(it==="rewind"&&p.hp<28&&best<60&&s.back&&n>=120)use=true;
+if(los&&Math.abs(err)<0.11&&qd<640&&ammo)fire=true;
+else if(!los&&Math.abs(err)<0.13&&ammo&&wallAhead===true&&qd<360&&p.slots>=2)fire=true;
+// ---- 道具使用 ----
+if(p.item&&n-p.pickedAt>=20){
+if(p.item==="shield"&&(thr>0.8||cd<46||(p.hp<40&&cd<220)))use=true;
+else if(p.item==="laser"&&los&&Math.abs(err)<0.06&&qd<640)use=true;
+else if(p.item==="spread"&&Math.abs(err)<0.16&&qd<180&&los)use=true;
+else if(p.item==="boost"&&(qd>420||outRisk>1)&&thr<0.3)use=true;
+else if(p.item==="rewind"&&p.hp<28&&n>=120&&s.back){
+const bk=s.back;
+let ok=!z.closed|| (bk.x>z.left&&bk.x<z.right&&bk.y>z.top&&bk.y<z.bottom);
+if(ok)use=true;
 }
-if(use&&p.item==="laser")task="反击";
-if(fire&&dodge)task="闪避";
 }
-if(!dodge&&qd>500&&th.length===0)task="拉开";
-return{turn:clamp(turn,-1,1),brake:brake,fire:fire,use:use,task:task};
+}
+return {turn:turn,move:{x:mx,y:my},fire:!!fire,use:!!use};
 }

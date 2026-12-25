@@ -1,7 +1,14 @@
 // node check.cjs — offline regression and six-pilot match survey.
 const assert = require('node:assert/strict');
 const { create, pilots, dist, FPS, reflectionAngle, rules } = require('./engine.js');
-const config = { team: pilots.slice(0, 6), loot: true, obstacles: 8, rotation: 0, seed: 42 };
+const config = {
+  ruleset: 10,
+  team: pilots.slice(0, 6),
+  loot: true,
+  obstacles: 8,
+  rotation: 0,
+  seed: 42,
+};
 const close = (v, expected) => assert.ok(Math.abs(v - expected) < 1e-7, v + ' != ' + expected);
 const angleDiff = (x, y) => Math.atan2(Math.sin(x - y), Math.cos(x - y));
 // Ship-to-ship contacts resolve simultaneously, regardless of previous impact locks.
@@ -66,7 +73,7 @@ for (const [ruleset, shields, expected] of [
   assert.equal(f.done, true);
   assert.equal(f.winner, -1);
 }
-function testArena(ruleset = rules.version) {
+function testArena(ruleset = 10) {
   const game = create({ ...config, ruleset, obstacles: 0, human: true, team: pilots.slice(0, 2) });
   const [p, q] = game.state.planes;
   Object.assign(p, { x: 140, y: 380, a: 0, fireWait: 0 });

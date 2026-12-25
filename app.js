@@ -281,12 +281,13 @@ function msg(e) {
     start: cfg.team.length + ' 架战机进入空域',
     loot: a + (e.previous && e.previous !== e.what ? ' 换成了 ' : ' 拾取了 ') + skills[e.what],
     use: a + ' 使用了 ' + skills[e.what],
+    panel: a + ' 击破舱壁',
     rock: a + (e.what ? ' 击碎陨石 · ' + skills[e.what] : ' 击碎了小陨石'),
     end: e.who < 0 ? '对局结束 · 平局' : a + ' 取得胜利',
   }[e.type];
   if (e.type === 'guard') text = a + ' 用护盾抵消撞机';
   if (e.type === 'fault') text = a + ' 策略异常，判负';
-  if (e.type === 'bank') text = a + ' 借石瞄准 ' + b;
+  if (e.type === 'bank') text = a + ' 反弹瞄准 ' + b;
   if (e.type === 'bankHit') text = a + ' 反弹命中 ' + b;
   if (e.type === 'kill')
     text =
@@ -635,14 +636,10 @@ function show(page) {
         )
         .join('') +
       '</select></label>' +
-      '<label>陨石总数上限<select id="rocks">' +
-      [0, 4, 6, 8, 10]
-        .map((i) => '<option ' + (i === cfg.obstacles ? 'selected' : '') + '>' + i + '</option>')
-        .join('') +
-      '</select></label>' +
+      '<label>空间站复杂度<select id="complexity"><option value="">随机</option><option value="open">疏朗</option><option value="balanced">均衡</option><option value="dense">复杂</option></select></label>' +
       '<label>地图种子<input type="number" id="mapSeed" min="0" max="2147483647" placeholder="随机生成"></label>' +
-      '<p id="layout"></p>' +
-      '<label>小陨石掉落道具<input type="checkbox" id="items" ' +
+      '<p>固定出生点，地图按种子生成。独立墙和折角可反弹，条纹舱壁可击破。</p>' +
+      '<label>定时刷新道具<input type="checkbox" id="items" ' +
       (cfg.loot ? 'checked' : '') +
       '></label>' +
       '<label>AI 主动反弹射击<input type="checkbox" id="bank" ' +
@@ -650,16 +647,7 @@ function show(page) {
       '></label>' +
       '<label>战斗音效<input type="checkbox" id="sfx" checked></label>' +
       '<div class="actions"><button type="button" data-open="hangar" class="secondary">训练策略</button><button class="primary">开始对局</button></div></form>';
-    function layout() {
-      const n = +$('rocks').value,
-        big = Math.floor(n / 3);
-      $('layout').textContent = n
-        ? '大陨石 ' + big + ' 颗，小陨石 ' + (n - big) + ' 颗。每 4 秒检查一次，有空位时补充一颗小陨石。'
-        : '空旷地图，没有陨石和道具。';
-      $('items').disabled = !n;
-    }
-    $('rocks').onchange = layout;
-    layout();
+    $('complexity').value = cfg.complexity || '';
     const tabs = content.querySelectorAll('.tabs button');
     tabs.forEach(
       (btn, i) =>
@@ -682,7 +670,7 @@ function show(page) {
       start({
         human,
         bank: $('bank').checked,
-        obstacles: +$('rocks').value,
+        complexity: $('complexity').value || undefined,
         loot: $('items').checked,
         seed: $('mapSeed').value === '' ? rand() : +$('mapSeed').value,
         rotation: 0,
@@ -694,8 +682,8 @@ function show(page) {
     content.innerHTML =
       '<canvas id="chart" width="1100" height="540"></canvas><p>' +
       time(tick) +
-      ' · 圆点代表存活战机，叉号标记出局位置。点击战机名查看单条轨迹。命中与开火只统计普通弹。主动反弹仅统计发射前已选定陨石和目标的尝试，分子为一次反弹命中原目标的次数。</p>' +
-      '<table><thead><tr><th>战机</th><th>航程</th><th>主动反弹</th><th>击落</th><th>命中 / 开火</th><th>碎石</th><th>拾取</th><th>存活</th></tr></thead><tbody>' +
+      ' · 圆点代表存活战机，叉号标记出局位置。点击战机名查看单条轨迹。命中与开火只统计普通弹。主动反弹仅统计发射前已选定墙体和目标的尝试，分子为一次反弹命中原目标的次数。</p>' +
+      '<table><thead><tr><th>战机</th><th>航程</th><th>主动反弹</th><th>击落</th><th>命中 / 开火</th><th>破坏</th><th>拾取</th><th>存活</th></tr></thead><tbody>' +
       f.planes
         .map(
           (p) =>
@@ -720,7 +708,7 @@ function show(page) {
             ' / ' +
             p.shots +
             '</td><td>' +
-            p.rocks +
+            (p.panels ?? p.rocks) +
             '</td><td>' +
             p.items +
             '</td><td>' +
@@ -811,7 +799,7 @@ function show(page) {
   if (page === 'hangar') {
     const copy = structuredClone(team);
     content.innerHTML =
-      '<p>新对局按下列顺序选取战机。AI 会提前收舵、避让，必要时拉开距离重新进攻。道具偏好也影响主动击碎小陨石的意愿。</p><label>战机<select id="slot">' +
+      '<p>新对局按下列顺序选取战机。AI 会提前收舵、避让，必要时拉开距离重新进攻。道具偏好影响争抢补给的意愿。</p><label>战机<select id="slot">' +
       copy.map((p, i) => '<option value="' + i + '">' + p.name + '</option>').join('') +
       '</select></label><div id="tactics"></div><details><summary>导入 / 复制策略 JSON</summary><textarea id="json"></textarea><button type="button" id="import">应用 JSON</button><span id="error"></span></details><div class="actions"><button class="secondary" id="reset">恢复默认</button><button class="primary" id="save">保存战术</button></div>';
     const fields = { attack: '进攻倾向', evade: '闪避倾向', loot: '道具偏好' };
@@ -874,17 +862,17 @@ function show(page) {
       (location.protocol === 'file:'
         ? ''
         : '<p><a href="/RULES.md" target="_blank" rel="noopener">查看竞赛规则与编程接口 ↗</a></p><b>官方排位</b><p>提交后按入队顺序等待，每 3 分钟检查一次。满 6 架开赛，未满顺延。平局不计负，累计 3 负淘汰，重新参赛需提交新策略。</p><p>各版本独立参赛，按胜场数排名，同胜场并列，淘汰后保留成绩。</p>') +
-      '<b>最后存活的一架获胜</b><p>全场自由飞行。每架战机耐久 100，两机中心距离小于 24 时，无盾者炸机，开盾者存活。双盾可交错通过。撞机不计击落，接触边界和陨石不会扣血。每 30 秒缩圈，圈外减速 50%，每秒损失 2 点耐久。同一步全部出局则平局。</p>' +
+      '<b>最后存活的一架获胜</b><p>全场自由飞行。每架战机耐久 100，两机中心距离小于 24 时，无盾者炸机，开盾者存活。双盾可交错通过。撞机不计击落，接触边界和舱壁不会扣血。每 30 秒缩圈，圈外减速 50%，每秒损失 2 点耐久。同一步全部出局则平局。</p>' +
       '<b>转向惯性与失控</b><p>机头决定飞行和射击方向。每秒 40 步，最大角速度 5.2 弧度/秒，每步最多改变 1.8 弧度/秒。从直飞到满舵需要 0.075 秒，从满左舵到满右舵需要 0.15 秒。满舵时松开还会转约 7.16°，瞄准时要提前收舵。</p>' +
-      '<p>边界和陨石会挡住战机，可沿表面飞行，不反弹、不扣血、不失控。弹丸仍会反射。</p>' +
-      '<b>弹仓与反弹</b><p>开局满仓 3 发，按住开火可连射，最小间隔 0.15 秒。缺弹时每 1 秒补 1 发，期间射击不重置计时。彩色点表示余弹，数字为下一发补充倒计时，满仓显示横线。普通弹伤害 16，最多飞行 4 秒，可在边界和陨石上反复弹射，也可能击中自己。子弹消失不返还弹药。</p>' +
-      '<p>大陨石不可摧毁。小陨石耐久 3 格，普通弹扣 1 格，激光扣 2 格。弹丸按圆形表面的切线反射，击碎小陨石的最后一发会消失。两类陨石都缓慢平移。贴图有细小起伏，实际碰撞轮廓是圆。</p>' +
-      '<b>主动反弹</b><p>策略可用 bank 标记计划借用的陨石和目标，命中后记录在战报中。战报中点击“反弹命中”可从对应出手前 1 秒回看。战机自行决定瞄准和射击，未标记的子弹也会反弹。</p>' +
-      '<p>每 4 秒有空位时补一颗小陨石。开启掉落时，每颗小陨石击碎后在原地掉落一件随机道具，保留 16 秒。</p><b>道具 · 携带一件，主动使用</b>' +
+      '<p>边界和舱壁会挡住战机，可沿表面飞行，不反弹、不扣血、不失控。弹丸仍会反射。</p>' +
+      '<b>弹仓与反弹</b><p>开局满仓 3 发，按住开火可连射，最小间隔 0.15 秒。缺弹时每 1 秒补 1 发，期间射击不重置计时。彩色点表示余弹，数字为下一发补充倒计时，满仓显示横线。普通弹伤害 16，最多飞行 4 秒，可在边界和舱壁上反复弹射，也可能击中自己。子弹消失不返还弹药。</p>' +
+      '<p>金刚墙不可摧毁。条纹舱壁耐久 3 格，普通弹和散弹每颗扣 1 格，激光扣 2 格。击碎舱壁的最后一发会消失。</p>' +
+      '<b>主动反弹</b><p>策略可用 bank 标记计划借用的舱壁和目标，命中后记录在战报中。战报中点击“反弹命中”可从对应出手前 1 秒回看。战机自行决定瞄准和射击，未标记的子弹也会反弹。</p>' +
+      '<p>开启刷新后开局一件道具，每 4 秒尝试补一件，保留 16 秒。</p><b>道具 · 携带一件，主动使用</b>' +
       '<p>地面道具按种类着色，拾取后图标和特效跟随战机颜色。新拾取的道具直接替换旧库存，只能按 E 或点击道具名使用最后一件。已启动的护盾或加速在到期或使用下一件道具时结束。道具与普通射击独立，可同时使用，不消耗普通弹药，不影响补弹。AI 至少持有 0.5 秒，再按战况选择时机。</p>' +
       [
-        '激光瞬发，总射程 1680，伤害 35。可经边界和陨石反射，击碎小陨石或命中战机时停止。',
-        '持续 1 秒，免疫武器和陨石伤害，也能抵消撞机。碰撞不消耗剩余时长。',
+        '激光瞬发，总射程 1680，伤害 35。可经边界和舱壁反射，击碎舱壁或命中战机时停止。',
+        '持续 1 秒，免疫武器伤害，也能抵消撞机。碰撞不消耗剩余时长。',
         '先显示落点虚影，0.15 秒后回到切换时刻的 3 秒前。原地虚影和真实航迹逐渐消失。生命和弹药不回退，虚影不受伤。',
         '移速提高 50%，持续 3 秒。',
         '一次发射 5 枚散弹，覆盖 45°，每枚伤害 10，最多飞行 1.4 秒。可以反弹和自伤。',
@@ -969,7 +957,7 @@ else
     human: false,
     rotation: 0,
     loot: true,
-    obstacles: 8,
+    map: 'station',
   });
 requestAnimationFrame(loop);
 League.connect();

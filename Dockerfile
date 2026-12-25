@@ -8,7 +8,7 @@ COPY --chown=node:node web/dist/ web/dist/
 COPY --chown=node:node node_modules/@jitl/ node_modules/@jitl/
 COPY --chown=node:node node_modules/quickjs-emscripten/ node_modules/quickjs-emscripten/
 COPY --chown=node:node node_modules/quickjs-emscripten-core/ node_modules/quickjs-emscripten-core/
-COPY --chown=node:node engine.js strategy.js arena-worker.cjs ./
+COPY --chown=node:node engine.js station.js strategy.js arena-worker.cjs ./
 COPY --chown=node:node racers/ racers/
 COPY --chown=node:node platform/ platform/
 USER node

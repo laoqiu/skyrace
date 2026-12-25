@@ -1,107 +1,91 @@
 function decide(s){
-const n=s.t+1,p=s.me,C=Math.cos,S=Math.sin,H=Math.hypot,AT=Math.atan2;
-const cl=(v,l,h)=>v<l?l:v>h?h:v;
-const W=d=>AT(S(d),C(d));
-const v0=(p.buffs&&p.buffs.boost>n)?168:112;
-const sh=p.buffs&&p.buffs.shield>n;
-// ---- target selection ----
-let tg=null,ts=1e9,ed=1e9;
-for(const e of s.enemies){
-  const d=H(e.x-p.x,e.y-p.y);
-  const sc=d+(e.buffs&&e.buffs.shield>n?200:0)+e.hp*1.5;
-  if(sc<ts){ts=sc;tg=e;ed=d;}
-}
-// ---- drops ----
-let dp=null,dd=1e9;
-for(const d of s.drops){
-  const t=H(d.x-p.x,d.y-p.y);
-  if(t<dd&&d.end>n+60){dd=t;dp=d;}
-}
-// ---- small rock for supply ----
-let rk=null,rd=1e9;
-if(!dp&&s.drops.length<2){
-  for(const r of s.rocks){
-    if(r.big)continue;
-    const t=H(r.x-p.x,r.y-p.y);
-    if(t<rd){rd=t;rk=r;}
-  }
-}
-// ---- aim point ----
-let tx=600,ty=380,task="巡航";
-if(dp&&(ed>180||!tg)){tx=dp.x;ty=dp.y;task="抢补给";}
-else if(tg){
-  const ev=(tg.buffs&&tg.buffs.boost>n)?168:112;
-  const ex=C(tg.a)*ev,ey=S(tg.a)*ev;
-  let t=ed/420;tx=tg.x;ty=tg.y;
-  for(let i=0;i<3;i++){tx=tg.x+ex*t;ty=tg.y+ey*t;t=H(tx-p.x,ty-p.y)/420;}
-  task="追击";
-}else if(rk&&rd<520){tx=rk.x+rk.vx*rd/420;ty=rk.y+rk.vy*rd/420;task="碎石";}
-const err=W(AT(tx-p.x,ty-p.y)-p.a);
-let turn=cl(err*4-p.omega*0.2,-1,1),brake=false;
-// ---- ammo ----
-const ammo=p.fireWait<=1&&(p.slots>0||p.reload===1);
-function blocked(){
-  const mx=p.x+C(p.a)*23,my=p.y+S(p.a)*23;
-  const dx=tx-mx,dy=ty-my,L=H(dx,dy)||1;
-  for(const r of s.rocks){
-    if(r===rk)continue;
-    const t=cl(((r.x-mx)*dx+(r.y-my)*dy)/(L*L),0,1);
-    if(H(mx+dx*t-r.x,my+dy*t-r.y)<r.r+10&&t*L<L-40)return true;
-  }
-  return false;
-}
-let fire=false;
-if(ammo){
-  if(task==="碎石"){if(Math.abs(err)<0.1&&!blocked())fire=true;}
-  else if(tg&&Math.abs(err)<0.14&&ed<560&&!blocked())fire=true;
-}
-// ---- dodge simulation ----
-function sim(tn,br){
-  let x=p.x,y=p.y,a=p.a,w=p.omega,md=1e9;
-  const bl=s.balls.map(b=>[b.x,b.y,b.vx/40,b.vy/40,b.owner]);
-  for(let i=1;i<=16;i++){
-    w+=cl(cl(tn,-1,1)*5.2-w,-1.8,1.8);
-    a+=w/40;
-    const v=v0*(br?0.68:1);
-    x+=(C(a)*v+(i===1?p.kickX:0))/40;
-    y+=(S(a)*v+(i===1?p.kickY:0))/40;
-    x=cl(x,24,1176);y=cl(y,24,736);
-    for(const r of s.rocks){
-      if(H(x-r.x,y-r.y)<r.r+26)md=Math.min(md,0);
-    }
-    if(x<70||x>1130||y<70||y>690)md=Math.min(md,8);
-    for(const b of bl){
-      if(b[4]===p.id)continue;
-      const bx=b[0]+b[2]*i,by=b[1]+b[3]*i;
-      const d=H(bx-x,by-y)-21;
-      if(d<md)md=d;
-    }
-    for(const e of s.enemies){
-      const d=H(e.x-x,e.y-y)-(sh?0:26);
-      if(d<md)md=d;
-    }
-  }
-  return md;
-}
-const base=sim(turn,brake);
-let best=base,bt=turn,bb=brake;
-if(base<75){
-  for(const c of [[-1,0],[1,0],[0,1],[-1,1],[1,1]]){
-    const sc=sim(c[0],!!c[1]);
-    if(sc>best+3){best=sc;bt=c[0];bb=!!c[1];}
-  }
-  turn=bt;brake=bb;task="闪避";
-}
-// ---- item usage ----
+const p=s.me,n=s.t+1,z=s.zone;
+const wrap=d=>Math.atan2(Math.sin(d),Math.cos(d));
+const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
+const cx=(z.left+z.right)/2,cy=(z.top+z.bottom)/2;
+const E=s.enemies||[];
+if(!E.length)return{turn:0,move:{x:0,y:0},task:"悬停"};
+// pick target: nearest, prefer low hp
+let q=null,best=1e9;
+for(const e of E){const d=Math.hypot(e.x-p.x,e.y-p.y)+e.hp*0.5+(e.buffs&&e.buffs.shield>n?150:0);if(d<best){best=d;q=e;}}
+const dx=q.x-p.x,dy=q.y-p.y,dist=Math.hypot(dx,dy)||1;
+const zoneOut=z.closed||p.x<z.left||p.x>z.right||p.y<z.top||p.y>z.bottom;
+const edge=Math.min(p.x-z.left,z.right-p.x,p.y-z.top,z.bottom-p.y);
+// aim with lead
+let t=dist/420,ax=q.x,ay=q.y;
+for(let i=0;i<2;i++){ax=q.x+q.vx*t;ay=q.y+q.vy*t;t=Math.hypot(ax-p.x,ay-p.y)/420;}
+const aimA=Math.atan2(ay-p.y,ax-p.x);
+const err0=wrap(aimA-p.a);
+let turn=clamp(err0*2.5-p.omega*0.15,-1,1);
+const w=p.omega+clamp(turn*5.2-p.omega,-1.8,1.8);
+const aP=p.a+w/40;
+const err1=wrap(aimA-aP);
+// line of sight check (walls expanded by 4)
+let los=true;
+{const steps=Math.floor(dist/20);const mx=p.x+Math.cos(aP)*23,my=p.y+Math.sin(aP)*23;
+for(let i=1;i<=steps&&los;i++){const px=mx+dx/dist*i*20,py=my+dy/dist*i*20;
+for(const wl of s.walls){if(px>wl.x-4&&px<wl.x+wl.width+4&&py>wl.y-4&&py<wl.y+wl.height+4){los=false;break;}}}}
+const canFire=p.fireWait<=1&&(p.slots>0||p.reload===1)&&Math.abs(err1)<0.11&&los&&dist<520;
+// muzzle not blocked
+let fire=canFire;
+if(fire){const mx=p.x+Math.cos(aP)*20,my=p.y+Math.sin(aP)*20;
+for(const wl of s.walls){if(mx>wl.x-8&&mx<wl.x+wl.width+8&&my>wl.y-8&&my<wl.y+wl.height+8){fire=false;break;}}}
+// dodge balls
+let mvx=0,mvy=0,threat=0;
+for(const b of s.balls){if(b.owner===p.id&&b.bounce===0)continue;
+const rx=b.x-p.x,ry=b.y-p.y;const d2=rx*rx+ry*ry;if(d2>36000)continue;
+const ux=(b.vx||0)-p.vx,uy=(b.vy||0)-p.vy;const uu=ux*ux+uy*uy;
+const tt=clamp(-(rx*ux+ry*uy)/(uu+1e-6),0,0.5);
+const px=rx+ux*tt,py=ry+uy*tt;const md=Math.hypot(px,py);
+if(md<55){const wgt=(55-md)/55;if(tt<0.45)threat+=wgt;
+// push perpendicular to ball velocity
+const bl=Math.hypot(b.vx||1,b.vy||0)||1;
+const sgn=(rx*(-(b.vy||0))+ry*(b.vx||0))>=0?1:-1;
+mvx+=(-(b.vy||0)/bl)*wgt*2.2*sgn;mvy+=(b.vx||0)/bl*wgt*2.2*sgn;
+if(tt<0.15){mvx-=rx/Math.hypot(rx,ry)*wgt;mvy-=ry/Math.hypot(rx,ry)*wgt;}}}
+// avoid enemy body
+for(const e of E){const rx=p.x-e.x,ry=p.y-e.y,d=Math.hypot(rx,ry);
+if(d<70&&d>0){const w2=(70-d)/70*2.5;mvx+=rx/d*w2;mvy+=ry/d*w2;}}
+// zone pull
+if(z.closed){/*stay center anyway*/}
+else if(zoneOut||edge<45){const w3=zoneOut?4:1.5;mvx+=(cx-p.x)*0.02*w3;mvy+=(cy-p.y)*0.02*w3;}
+else if(z.moving&&edge<90){mvx+=(cx-p.x)*0.012;mvy+=(cy-p.y)*0.012;}
+// walls repulsion (machine radius 24, buffer)
+for(const wl of s.walls){const L=wl.x-34,R=wl.x+wl.width+34,T=wl.y-34,B=wl.y+wl.height+34;
+if(p.x>L&&p.x<R&&p.y>T&&p.y<B){
+const dl=p.x-L,dr=R-p.x,dt=p.y-T,db=B-p.y;
+const m=Math.min(dl,dr,dt,db);
+if(m===dl)mvx-=2.5;else if(m===dr)mvx+=2.5;else if(m===dt)mvy-=2.5;else mvy+=2.5;}}
+// bounds
+if(p.x<55)mvx+=2;if(p.x>1145)mvx-=2;if(p.y<55)mvy+=2;if(p.y>705)mvy-=2;
+// stuck: force toward center
+if(p.blockedTicks>3){mvx+=(cx-p.x)*0.05+Math.cos(n/20)*2;mvy+=(cy-p.y)*0.05+Math.sin(n/20)*2;}
+// orbit target
+const want=210;const radial=(dist-want)/dist;
+const strafe=((p.id+Math.floor(n/90))%2?1:-1);
+if(threat<1.2){mvx+=dx/dist*clamp(radial*1.6,-1,1);mvy+=dy/dist*clamp(radial*1.6,-1,1);
+mvx+=-dy/dist*0.7*strafe;mvy+=dx/dist*0.7*strafe;}
+const ml=Math.hypot(mvx,mvy);
+let move;
+if(ml>0.01)move={x:mvx/ml,y:mvy/ml};else move={x:0,y:0};
+// items
 let use=false;
 const it=p.item;
-if(it&&n-p.pickedAt>=20&&!p.recallAt){
-  const eA=tg?ed:1e9;
-  if(it==="shield"&&(base<120||eA<130))use=true;
-  else if(it==="laser"&&tg&&Math.abs(err)<0.06&&eA<1000)use=true;
-  else if(it==="spread"&&tg&&eA<280&&Math.abs(err)<0.3)use=true;
-  else if(it==="boost"&&(dd>300||(tg&&eA>350)))use=true;
-  else if(it==="rewind"&&p.hp<35&&eA<220&&n>=120&&s.back)use=true;
-}
-return {turn:cl(turn,-1,1),brake,fire,use,task};
+if(it&&n-p.pickedAt>=20){
+if(it==="shield"){use=p.hp<45||threat>0.8||dist<50;}
+else if(it==="laser"){use=los&&Math.abs(err1)<0.06&&dist<650&&!(q.buffs&&q.buffs.shield>n+5);}
+else if(it==="spread"){use=dist<170&&Math.abs(err1)<0.35&&los;}
+else if(it==="boost"){use=dist>380||(z.moving&&edge<120);}
+else if(it==="rewind"){use=p.hp<28&&n>=120&&!!s.back&&s.back.x>z.left&&s.back.x<z.right&&s.back.y>z.top&&s.back.y<z.bottom;}}
+let task="追击";
+if(threat>0.8)task="闪避";else if(zoneOut||edge<45)task="避障";else if(p.blockedTicks>3)task="避障";
+else if(dist<170)task="拉开";else if(dist>want+120)task="追击";else task="绕飞";
+// grab nearby drop if safe and not threatened
+if(threat<0.5&&!zoneOut&&edge>60){
+let dq=null,bd=180;
+for(const dp of s.drops){const d=Math.hypot(dp.x-p.x,dp.y-p.y);
+if(d<bd&&dp.x>z.left+20&&dp.x<z.right-20&&dp.y>z.top+20&&dp.y<z.bottom-20){bd=d;dq=dp;}}
+if(dq){const d=Math.max(bd,1);move.x=(move.x||0)+(dq.x-p.x)/d*1.6;move.y=(move.y||0)+(dq.y-p.y)/d*1.6;
+const l2=Math.hypot(move.x,move.y);move.x/=l2;move.y/=l2;task="抢补给";}}
+return{turn:turn,move:move,fire:fire,use:use,task:task};
 }

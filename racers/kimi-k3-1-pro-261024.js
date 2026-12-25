@@ -1,78 +1,168 @@
 function decide(s) {
   "use strict";
-  const p=s.me,n=s.t+1,es=s.enemies,cl=(v,a,b)=>Math.max(a,Math.min(b,v)),wr=a=>Math.atan2(Math.sin(a),Math.cos(a)),hyp=Math.hypot;
-  const vel=q=>{const a=s.planes[q.id];if(!a||a._t!==s.t){q._t=s.t;q._x=q.x;q._y=q.y;q._vx=0;q._vy=0;return{x:0,y:0}}return{x:q._vx||0,y:q._vy||0}};
-  // Per-plane velocity is estimated from the public path-independent snapshot memory.
-  if(!decide.m||decide.m.t>=s.t)decide.m={t:-1,ps:{},last:-1,side:1,item:""};
-  const M=decide.m;
-  if(M.t!==s.t){M.t=s.t;for(const q of s.planes){const o=M.ps[q.id];if(o&&s.t-o.t<8){q._vx=(q.x-o.x)/(s.t-o.t)*40;q._vy=(q.y-o.y)/(s.t-o.t)*40}else{q._vx=0;q._vy=0}M.ps[q.id]={x:q.x,y:q.y,t:s.t}}}
-  const pv={x:p._vx||Math.cos(p.a)*112,y:p._vy||Math.sin(p.a)*112};
-  const boost=(p.buffs&&p.buffs.boost>n)||(p.item==="boost"&&n-p.pickedAt>=20&&!p.recallAt);
-  const shield=(p.buffs&&p.buffs.shield>n)||(p.item==="shield"&&n-p.pickedAt>=20&&!p.recallAt);
-  let target=null,score=1e9;
-  for(const q of es){const d=hyp(q.x-p.x,q.y-p.y),v=(q.hp||100)*2+d*.18-Math.abs(wr(Math.atan2(q.y-p.y,q.x-p.x)-p.a))*35;if(v<score){score=v;target=q}}
-  let aim=p.a,fire=false,task="巡航",bank;
+  const p=s.me,n=s.t+1,TAU=Math.PI*2;
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+  const len=(x,y)=>Math.hypot(x,y);
+  const norm=(x,y)=>{let l=len(x,y);return l>1e-6?{x:x/l,y:y/l}:{x:0,y:0}};
+  const turnTo=(a,k=1)=>{let d=wrap(a-p.a);return clamp(d*3.1-p.omega*.16,-1,1)*k};
+  const shield=p.buffs&&p.buffs.shield>n;
+  const boost=p.buffs&&p.buffs.boost>n;
+  const z=s.zone;
+  const outside=z.closed||p.x<z.left+12||p.x>z.right-12||p.y<z.top+12||p.y>z.bottom-12;
+  const center={x:(z.left+z.right)/2,y:(z.top+z.bottom)/2};
+  if(z.closed){center.x=600;center.y=380}
+  let target=null,best=1e9;
+  for(const e of s.enemies){
+    let d=len(e.x-p.x,e.y-p.y);
+    let score=d+(e.hp-p.hp)*1.3;
+    if(e.item)score-=18;
+    if(e.buffs&&e.buffs.shield>n)score+=180;
+    if(e.zoneTicks>12)score-=45;
+    if(score<best){best=score;target=e}
+  }
+  let danger=0,dodgeX=0,dodgeY=0;
+  for(const b of s.balls){
+    if(b.owner===p.id&&b.bounce===0)continue;
+    let rx=p.x-b.x,ry=p.y-b.y,ux=p.vx-b.vx,uy=p.vy-b.vy;
+    let vv=ux*ux+uy*uy;
+    if(vv<1)continue;
+    let t=clamp(-(rx*ux+ry*uy)/vv,0,.42);
+    let cx=rx+ux*t,cy=ry+uy*t,dd=len(cx,cy);
+    if(dd<43&&t<.36){
+      let w=(43-dd)/43*(.42-t)*9;
+      danger+=w;
+      let side=norm(-uy,ux);
+      if(side.x*cx+side.y*cy<0){side.x=-side.x;side.y=-side.y}
+      dodgeX+=side.x*w;dodgeY+=side.y*w;
+    }
+  }
+  let collision=null;
+  for(const e of s.enemies){
+    let rx=e.x-p.x,ry=e.y-p.y,ux=e.vx-p.vx,uy=e.vy-p.vy;
+    let vv=ux*ux+uy*uy,t=vv?clamp(-(rx*ux+ry*uy)/vv,0,.4):0;
+    let dd=len(rx+ux*t,ry+uy*t);
+    if(dd<48&&len(rx,ry)<115){
+      collision=e;
+      let w=(48-dd)/48+1;
+      danger+=w*1.5;
+      let q=norm(-ry,rx);
+      dodgeX+=q.x*w;dodgeY+=q.y*w;
+    }
+  }
+  let aim=target?Math.atan2(target.y-p.y,target.x-p.x):p.a;
+  let fire=false,bank=null,task="巡航";
   if(target){
-    const q=target,dx=q.x-p.x,dy=q.y-p.y,d=hyp(dx,dy),vx=q._vx||0,vy=q._vy||0;
-    let tt=d/420;for(let i=0;i<3;i++)tt=cl((hyp(dx+vx*tt,dy+vy*tt))/420,0,2);
-    aim=Math.atan2(dy+vy*tt,dx+vx*tt);
-    const err=wr(aim-p.a),aligned=Math.abs(wr(aim-(p.a+p.omega/40)));
-    fire=p.fireWait<=1&&(p.slots>0||p.reload===1)&&aligned<(d<180?.16:.075)&&d<650;
-    task=d>260?"追击":"绕飞";
-    // Prefer a deliberately marked single-rock bank only when its reflected bearing is useful.
-    if(!fire&&d>170&&p.fireWait<=1&&(p.slots>0||p.reload===1)){
-      const gx=p.x+Math.cos(p.a)*23,gy=p.y+Math.sin(p.a)*23;
-      for(const r of s.rocks){if(hyp(r.x-p.x,r.y-p.y)>330)continue;const z=shotReflectionAngle(r,{x:gx,y:gy},p.a);if(z!==null&&Math.abs(wr(z-Math.atan2(q.y-gy,q.x-gx)))<.055){fire=true;bank={rock:r.id,target:q.id};task="反弹";break}}
+    let rx=target.x-p.x,ry=target.y-p.y,d=len(rx,ry);
+    let tvx=target.vx,tvy=target.vy,t=clamp(d/420,0,1.1);
+    for(let i=0;i<3;i++){
+      let px=rx+tvx*t,py=ry+tvy*t;
+      t=clamp(len(px,py)/420,0,1.1);
     }
-  }
-  // Threat score for candidate controls, using short deterministic simulations.
-  const threats=[];
-  for(const b of s.balls){const dx=b.x-p.x,dy=b.y-p.y,d=hyp(dx,dy);if(d>260)continue;const ux=b.vx-pv.x,uy=b.vy-pv.y,uu=ux*ux+uy*uy,t=uu?cl(-(dx*ux+dy*uy)/uu,0,.65):0;if(hyp(dx+ux*t,dy+uy*t)<55)threats.push(b)}
-  for(const q of es){const d=hyp(q.x-p.x,q.y-p.y);if(d<150)threats.push(q);const ae=Math.abs(wr(Math.atan2(p.y-q.y,p.x-q.x)-q.a));if(d<230&&ae<.22&&(q.slots>0||q.reload<8))threats.push({x:q.x,y:q.y,vx:Math.cos(q.a)*420,vy:Math.sin(q.a)*420,virtual:true})}
-  let danger=threats.length>0;
-  for(const r of s.rocks){const d=hyp(r.x-p.x,r.y-p.y)-r.r;if(d<105&&Math.cos(p.a)*(r.x-p.x)+Math.sin(p.a)*(r.y-p.y)>0){danger=true;break}}
-  if(p.x<75||p.x>1125||p.y<75||p.y>685)danger=true;
-  let turn=cl(wr(aim-p.a)*2.2-p.omega*.16,-1,1),brake=false;
-  if(danger){
-    let best=-1e30,bt=0,bb=false;
-    for(const c of [-1,-.55,0,.55,1])for(const br of [false,true]){
-      let x=p.x,y=p.y,a=p.a,o=p.omega,sc=0;
-      for(let k=1;k<=18;k++){
-        const w=o+cl(c*5.2-o,-1.8,1.8);o=w;a+=w/40;const v=(boost?168:112)*(br?.68:1);x+=Math.cos(a)*v/40;y+=Math.sin(a)*v/40;
-        let md=1e4;
-        for(const b of threats){if(b.virtual)continue;const qx=b.x+(b.vx||0)*k/40,qy=b.y+(b.vy||0)*k/40;md=Math.min(md,hyp(qx-x,qy-y))}
-        if(md<25)sc-=1500*(19-k);else if(md<48)sc-=(48-md)*8;
-        for(const q of es){const d=hyp(q.x-x,q.y-y);if(d<32)sc-=900;else if(d<65)sc-=(65-d)*2}
-        for(const r of s.rocks){const d=hyp(r.x-x,r.y-y)-r.r-24;if(d<0)sc-=2500;else if(d<25)sc-=(25-d)*5}
-        if(x<28||x>1172||y<28||y>732)sc-=1800;
-        if(k===18){sc+=Math.min(md,100)*2;sc-=Math.abs(c)*.3;if(br)sc-=1}
+    let ax=rx+tvx*t,ay=ry+tvy*t;
+    aim=Math.atan2(ay,ax);
+    let err=Math.abs(wrap(aim-p.a));
+    let muzzle={x:p.x+Math.cos(p.a)*23,y:p.y+Math.sin(p.a)*23};
+    let blocked=false;
+    for(const w of s.walls){
+      let minx=Math.min(muzzle.x,muzzle.x+Math.cos(aim)*d),maxx=Math.max(muzzle.x,muzzle.x+Math.cos(aim)*d);
+      let miny=Math.min(muzzle.y,muzzle.y+Math.sin(aim)*d),maxy=Math.max(muzzle.y,muzzle.y+Math.sin(aim)*d);
+      if(maxx>w.x-5&&minx<w.x+w.width+5&&maxy>w.y-5&&miny<w.y+w.height+5){
+        let steps=Math.ceil(d/18);
+        for(let i=1;i<steps;i++){
+          let x=muzzle.x+Math.cos(aim)*d*i/steps,y=muzzle.y+Math.sin(aim)*d*i/steps;
+          if(x>w.x-5&&x<w.x+w.width+5&&y>w.y-5&&y<w.y+w.height+5){blocked=true;break}
+        }
       }
-      if(sc>best){best=sc;bt=c;bb=br}
+      if(blocked)break;
     }
-    turn=bt;brake=bb;task="闪避";if(best<-2000)fire=false;
+    let ready=p.fireWait<=1&&(p.slots>0||p.reload===1);
+    fire=ready&&err<(d<180?.18:.075)&&!blocked&&d<650;
+    if(target.buffs&&target.buffs.shield>n)fire=false;
+    task=d<150?"绕飞":"追击";
+    if(d<95&&p.hp<target.hp+15)task="拉开";
+  }
+  let mx=0,my=0;
+  if(target){
+    let dx=target.x-p.x,dy=target.y-p.y,d=len(dx,dy),u=norm(dx,dy);
+    let side=(p.id%2?1:-1);
+    if(target.id%2)side=-side;
+    let orbit={x:-u.y*side,y:u.x*side};
+    if(d>250){mx=u.x*.85+orbit.x*.35;my=u.y*.85+orbit.y*.35}
+    else if(d<105){mx=-u.x*.85+orbit.x*.65;my=-u.y*.85+orbit.y*.65}
+    else{mx=orbit.x;my=orbit.y}
+    if(target.buffs&&target.buffs.shield>n){mx=-u.x+orbit.x*.4;my=-u.y+orbit.y*.4;task="拉开"}
   }else{
-    // Boundary and rock tangential steering when no immediate projectile threat exists.
-    let ax=0,ay=0;
-    if(p.x<100)ax+=(100-p.x)*2;if(p.x>1100)ax-=(p.x-1100)*2;if(p.y<100)ay+=(100-p.y)*2;if(p.y>660)ay-=(p.y-660)*2;
-    for(const r of s.rocks){const dx=p.x-r.x,dy=p.y-r.y,d=hyp(dx,dy),rr=r.r+85;if(d<rr){ax+=dx/(d||1)*(rr-d)*4;ay+=dy/(d||1)*(rr-d)*4}}
-    if(ax||ay){const away=Math.atan2(ay,ax),side=wr(away-p.a)>=0?1:-1;turn=cl(wr(away+side*.7-p.a)*2-p.omega*.15,-1,1);task="避障"}
+    let u=norm(center.x-p.x,center.y-p.y);mx=u.x;my=u.y;
   }
-  // Collect a nearby drop, or break a small rock when no urgent evasion is needed.
-  let drop=null,dd=230;
-  if(!danger)for(const d of s.drops){const z=hyp(d.x-p.x,d.y-p.y);if(z<dd&&d.end>n+20){dd=z;drop=d}}
-  if(drop){const a=Math.atan2(drop.y-p.y,drop.x-p.x);turn=cl(wr(a-p.a)*2.2-p.omega*.16,-1,1);task="抢补给";brake=dd<45}
-  else if(!danger&&!target&&s.rocks.length){let r=null,rd=400;for(const q of s.rocks)if(!q.big){const d=hyp(q.x-p.x,q.y-p.y);if(d<rd){rd=d;r=q}}if(r){turn=cl(wr(Math.atan2(r.y-p.y,r.x-p.x)-p.a)*2-p.omega*.15,-1,1);fire=Math.abs(wr(Math.atan2(r.y-p.y,r.x-p.x)-p.a))<.08;task="碎石"}}
+  let drop=null,ds=1e9;
+  if(!p.item||p.item==="boost"&&boost){
+    for(const d of s.drops){
+      let dist=len(d.x-p.x,d.y-p.y);
+      let inZone=!z.closed&&d.x>z.left&&d.x<z.right&&d.y>z.top&&d.y<z.bottom;
+      if(inZone&&dist<ds&&dist<300){drop=d;ds=dist}
+    }
+  }
+  if(drop&&danger<1.2&&(!target||ds<len(target.x-p.x,target.y-p.y)*.75)){
+    let u=norm(drop.x-p.x,drop.y-p.y);mx=u.x;my=u.y;task="抢补给";
+  }
+  if(danger>0){
+    let q=norm(dodgeX,dodgeY);
+    let scale=clamp(danger*.7,0,1.5);
+    mx=mx*(1-clamp(danger*.3,0,.75))+q.x*scale;
+    my=my*(1-clamp(danger*.3,0,.75))+q.y*scale;
+    task="闪避";
+  }
+  let margin=z.moving?48:30;
+  if(!z.closed){
+    if(p.x<z.left+margin)mx+=(z.left+margin-p.x)/35;
+    if(p.x>z.right-margin)mx-=(p.x-z.right+margin)/35;
+    if(p.y<z.top+margin)my+=(z.top+margin-p.y)/35;
+    if(p.y>z.bottom-margin)my-=(p.y-z.bottom+margin)/35;
+    if(outside){
+      let u=norm(center.x-p.x,center.y-p.y);mx=u.x*2;my=u.y*2;task="拉开";
+    }else if(z.moving||z.nextAt!==null&&z.nextAt-n<100){
+      let nx=clamp(p.x,z.left+70,z.right-70),ny=clamp(p.y,z.top+70,z.bottom-70);
+      let u=norm(nx-p.x,ny-p.y);
+      if(len(nx-p.x,ny-p.y)>25){mx+=u.x*.7;my+=u.y*.7}
+    }
+  }else{
+    let u=norm(600-p.x,380-p.y);mx+=u.x*.4;my+=u.y*.4;
+  }
+  for(const w of s.walls){
+    let l=w.x-29,r=w.x+w.width+29,t=w.y-29,b=w.y+w.height+29;
+    if(p.x>l&&p.x<r&&p.y>t&&p.y<b){
+      let dl=p.x-l,dr=r-p.x,dt=p.y-t,db=b-p.y,m=Math.min(dl,dr,dt,db);
+      if(m===dl)mx-=2;else if(m===dr)mx+=2;else if(m===dt)my-=2;else my+=2;
+      task="避障";
+    }else{
+      let nx=clamp(p.x,l,r),ny=clamp(p.y,t,b),dx=p.x-nx,dy=p.y-ny,d=len(dx,dy);
+      if(d<58){
+        let u=norm(dx,dy),future=p.x+mx*24,futureY=p.y+my*24;
+        let toward=(nx-p.x)*mx+(ny-p.y)*my;
+        if(toward>0||d<30){mx+=u.x*(58-d)/22;my+=u.y*(58-d)/22}
+        if(d<34&&toward>0){mx-= (nx-p.x)/20;my-=(ny-p.y)/20}
+      }
+    }
+  }
+  if(p.x<48)mx+=1.8;if(p.x>1152)mx-=1.8;
+  if(p.y<48)my+=1.8;if(p.y>712)my-=1.8;
+  if(p.blockedTicks>3){
+    let u=norm(center.x-p.x,center.y-p.y);
+    mx=u.x+(-u.y)*.8;my=u.y+u.x*.8;task="避障";
+  }
   let use=false;
-  const ready=p.item&&n-p.pickedAt>=20&&!p.recallAt;
-  if(ready){
-    if(p.item==="shield"&&(danger||p.hp<45||target&&hyp(target.x-p.x,target.y-p.y)<80))use=true;
-    if(p.item==="boost"&&target&&hyp(target.x-p.x,target.y-p.y)>260&&!danger)use=true;
-    if(p.item==="spread"&&target&&hyp(target.x-p.x,target.y-p.y)<190&&Math.abs(wr(Math.atan2(target.y-p.y,target.x-p.x)-p.a))<.35)use=true;
-    if(p.item==="laser"&&target&&Math.abs(wr(aim-p.a))<.045&&hyp(target.x-p.x,target.y-p.y)<700)use=true;
-    if(p.item==="rewind"&&n>=120&&s.back&&p.hp<35&&danger)use=true;
-    if(use)task=p.item==="boost"?"拉开":task;
+  if(p.item&&n-p.pickedAt>=20&&!p.recallAt){
+    if(p.item==="shield")use=danger>.25||outside||p.hp<45&&target&&len(target.x-p.x,target.y-p.y)<230;
+    else if(p.item==="boost")use=outside||drop&&ds>100||target&&len(target.x-p.x,target.y-p.y)>300;
+    else if(p.item==="spread")use=!!target&&Math.abs(wrap(aim-p.a))<.3&&len(target.x-p.x,target.y-p.y)<190;
+    else if(p.item==="laser")use=!!target&&Math.abs(wrap(aim-p.a))<.055&&!(target.buffs&&target.buffs.shield>n);
+    else if(p.item==="rewind")use=n>=120&&(p.hp<38||outside&&p.zoneTicks>12||danger>1.4)&&!!s.back;
   }
-  const out={turn:cl(turn,-1,1),fire:fire,brake:brake,use:use,task:task};
-  if(bank&&fire)out.bank=bank;
+  if(collision&&!shield&&p.item==="shield"&&n-p.pickedAt>=20)use=true;
+  if(use&&p.item==="laser")fire=false;
+  let ml=len(mx,my);
+  if(ml<.08){mx=0;my=0}else{mx/=Math.max(1,ml);my/=Math.max(1,ml)}
+  let out={turn:turnTo(aim),move:{x:mx,y:my},fire:fire,use:use,task:task};
   return out;
 }

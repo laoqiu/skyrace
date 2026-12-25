@@ -58,17 +58,19 @@ test('opening roster has unique AI guests, immutable profiles and no admin slots
   assert.throws(() => register(store, [{ ...list[0], code: 'changed' }]), /不同/);
 });
 
-test('simulated pilot upgrades keep scores and old replay labels use visitor numbers', async (t) => {
+test('simulated pilot revisions keep scores and old replay labels use visitor numbers', async (t) => {
   const store = database(t);
-  const { profiles, register, upgradeGuests } = require('./seed-ranked.cjs');
+  const { profiles, register } = require('./seed-ranked.cjs');
   const ids = register(store, profiles());
   const cfg = setup(ids.slice(0, 6).map((id) => store.player(id)));
   cfg.team[0].name = '旧战机';
   store.settle(ids[0], 'fixture', cfg, { inputs: [], stats: [], winner: 0, length: 0 }, Date.now());
   const snapshot = store.get('SELECT summary FROM matches WHERE round=1').summary;
   const before = ids.map((id) => store.player(id));
-  assert.equal((await upgradeGuests(store)).length, 3);
-  assert.deepEqual(await upgradeGuests(store), []);
+  for (const id of ids.slice(0, 3)) {
+    const p = store.player(id);
+    store.save(id, 1, { name: p.name, provider: p.provider, code: examples[0].code });
+  }
   assert.equal(ids.filter((id) => store.player(id).revision === 2).length, 3);
   for (const p of before) assert.deepEqual({ ...store.player(p.id), revision: 1 }, { ...p });
   assert.equal(store.replay(1).cfg.team[0].name, before[0].nick);
@@ -325,7 +327,8 @@ test('guest trials never create a player or change rank, claim requires an authe
   assert.equal(result.cfg.team[0].key, 'guest');
   assert.equal(result.cfg.team[0].name, draft.name);
   assert.equal(result.cfg.team[0].nick, '游客-8712');
-  assert.equal(result.cfg.ruleset, 10);
+  assert.equal(result.cfg.ruleset, 11);
+  assert.equal(result.cfg.map, 'station');
   assert.equal(JSON.stringify(result).includes('function plan'), false);
   assert.deepEqual(store.roster(), before);
   assert.equal(store.recentPage().total, 0);
