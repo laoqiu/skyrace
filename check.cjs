@@ -1,6 +1,6 @@
 // node check.cjs — offline regression and six-pilot match survey.
 const assert = require('node:assert/strict');
-const { create, pilots, dist, FPS, limit, reflectionAngle, rules } = require('./engine.js');
+const { create, pilots, dist, FPS, reflectionAngle, rules } = require('./engine.js');
 const config = { team: pilots.slice(0, 6), loot: true, obstacles: 8, rotation: 0, seed: 42 };
 const close = (v, expected) => assert.ok(Math.abs(v - expected) < 1e-7, v + ' != ' + expected);
 const angleDiff = (x, y) => Math.atan2(Math.sin(x - y), Math.cos(x - y));
@@ -409,7 +409,7 @@ let attempts = 0,
   success = 0;
 let total = 0,
   peak = 0,
-  timeout = 0,
+  past70 = 0,
   draws = 0,
   shattered = 0,
   minGap = Infinity,
@@ -425,7 +425,7 @@ for (let seed = 1; seed <= count; seed++) {
   let prev = g.frame();
   while (!g.state.done) {
     const f = g.tick();
-    assert.ok(f.t <= limit && f.rocks.length <= 8);
+    assert.ok(f.t <= 250 * FPS && f.rocks.length <= 8);
     for (const id of permanent) assert.ok(f.rocks.some((q) => q.id === id && q.hp === null));
     for (const q of f.rocks)
       if (q.born === f.t || f.t === 1) {
@@ -490,7 +490,7 @@ for (let seed = 1; seed <= count; seed++) {
     );
   }
   total += state.t;
-  timeout += +(state.t === limit);
+  past70 += +(state.t > 70 * FPS);
   draws += +(state.winner < 0);
   for (const e of state.events) {
     assert.notEqual(e.type, 'zone');
@@ -514,7 +514,7 @@ console.log({
   count,
   meanSeconds: total / count / FPS,
   draws,
-  timeout,
+  past70,
   peakStepDeg: (peak * 180) / Math.PI,
   shattered,
   respawns,

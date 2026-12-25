@@ -9,7 +9,7 @@ const cookie = (req, key) =>
     .find((s) => s.startsWith(key + '='))
     ?.slice(key.length + 1) || '';
 
-// Only the signed-in browser gets a masked hint. Never put an email in public player data.
+// Only the signed-in browser gets the full domain. Never persist a raw email.
 function emailHint(email) {
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)) return '';
   const [name, domain] = email.split('@');
@@ -162,7 +162,17 @@ function auth(store, origin, env, local) {
       .trim()
       .slice(0, 64);
     const displayName = !nick || nick.includes('@') ? null : nick;
-    signIn(req, res, store.login(key + ':' + p.id, displayName, p.avatar || ''), p.hint);
+    const id = store.login(key + ':' + p.id, displayName, p.avatar || '');
+    // Do not repurpose private hints from earlier sessions. Refresh only on a new OAuth login.
+    if (p.hint) {
+      const [local, domain] = p.hint.split('@');
+      const suffix = domain.match(/\.[a-z]{2,12}$/i)?.[0] || '';
+      const masked = local + '@' + Array.from(domain)[0] + '***' + suffix;
+      store.run('INSERT OR REPLACE INTO public_contacts(player,masked) VALUES(?,?)', id, masked);
+    } else {
+      store.run('DELETE FROM public_contacts WHERE player=?', id);
+    }
+    signIn(req, res, id, p.hint);
     res.writeHead(302, { Location: '/create' });
     res.end();
   }

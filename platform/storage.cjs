@@ -7,6 +7,12 @@ const { check, quota, START } = require('./rules.cjs');
 
 const fields =
   "id,name,nick,avatar,provider,bot,wins,draws,losses,lastPicked,revision,identity LIKE 'sim:%' AS simulated";
+function readSummary(json) {
+  const record = JSON.parse(json);
+  // Keep the stored snapshot and input stream immutable. Only change the display label.
+  for (const p of record.cfg.team) if (p.simulated) p.name = p.nick;
+  return record;
+}
 function openStore(file, seeds = require('./seeds.cjs')) {
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
@@ -19,6 +25,8 @@ function openStore(file, seeds = require('./seeds.cjs')) {
  CREATE TABLE IF NOT EXISTS revisions(player TEXT REFERENCES players(id), revision INTEGER,
   saved INTEGER,name TEXT,provider TEXT,code TEXT,PRIMARY KEY(player,revision));
  CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,player TEXT REFERENCES players(id),expires INTEGER);
+ CREATE TABLE IF NOT EXISTS public_contacts(
+  player TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE, masked TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS session_hints(
   hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,hint TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS matches(
@@ -26,6 +34,7 @@ function openStore(file, seeds = require('./seeds.cjs')) {
   UNIQUE(initiator,nonce));
  CREATE TABLE IF NOT EXISTS seats(player TEXT REFERENCES players(id),round INTEGER REFERENCES matches(round),PRIMARY KEY(player,round));
  CREATE TABLE IF NOT EXISTS oauth(hash TEXT PRIMARY KEY,provider TEXT,verifier TEXT,expires INTEGER);`);
+  db.exec("UPDATE players SET name=nick WHERE identity LIKE 'sim:v1:%' AND name<>nick");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -130,11 +139,12 @@ function openStore(file, seeds = require('./seeds.cjs')) {
     return all(
       'SELECT ' +
         fields +
-        ' FROM players WHERE bot=0 OR (revision>0 AND id IN (SELECT id FROM active_bots)) ORDER BY 1.0*wins/MAX(1,wins+draws+losses) DESC,wins DESC,id',
+        ", CASE WHEN identity LIKE 'sim:v1:%' THEN substr(identity,8) END AS simulatedSlot" +
+        ', (SELECT masked FROM public_contacts WHERE player=players.id) AS publicEmail FROM players WHERE bot=0 OR (revision>0 AND id IN (SELECT id FROM active_bots)) ORDER BY 1.0*wins/MAX(1,wins+draws+losses) DESC,wins DESC,id',
     );
   }
   const latest = () =>
-    all('SELECT summary FROM matches ORDER BY round DESC LIMIT 10').map((r) => JSON.parse(r.summary));
+    all('SELECT summary FROM matches ORDER BY round DESC LIMIT 10').map((r) => readSummary(r.summary));
   // Freeze the first page's newest round so incoming matches don't shift later pages.
   function recentPage(page = 1, anchor = Number.MAX_SAFE_INTEGER) {
     check(Number.isSafeInteger(page) && page > 0, '页码无效');
@@ -151,7 +161,7 @@ function openStore(file, seeds = require('./seeds.cjs')) {
       newest,
       size,
       (page - 1) * size,
-    ).map((r) => JSON.parse(r.summary));
+    ).map((r) => readSummary(r.summary));
     return { list, anchor: newest, page, pages, total };
   }
   function history(id, before) {
@@ -159,16 +169,34 @@ function openStore(file, seeds = require('./seeds.cjs')) {
       'SELECT m.summary FROM seats s JOIN matches m ON m.round=s.round WHERE s.player=? AND s.round<? ORDER BY s.round DESC LIMIT 30',
       id,
       before,
-    ).map((r) => JSON.parse(r.summary));
+    ).map((r) => readSummary(r.summary));
   }
   function recorded(id, nonce) {
     const row = get('SELECT summary FROM matches WHERE initiator=? AND nonce=?', id, nonce);
-    return row && JSON.parse(row.summary);
+    return row && readSummary(row.summary);
   }
+  // In v9, tiny differences in browser/server trig could grow along curved obstacles.
+  // Supply periodic reference positions without changing historical inputs or results.
+  const historicPositions = new Map();
   function replay(n) {
     const row = get('SELECT summary,inputs FROM matches WHERE round=?', n);
     check(row, '对局不存在', 404);
-    return { ...JSON.parse(row.summary), inputs: JSON.parse(gunzipSync(row.inputs)) };
+    const record = { ...readSummary(row.summary), inputs: JSON.parse(gunzipSync(row.inputs)) };
+    if (record.cfg.ruleset === 9) {
+      if (!historicPositions.has(n)) {
+        const game = require('../engine.js').create(record.cfg);
+        const anchors = {};
+        for (const step of record.inputs) {
+          const frame = game.tick(step);
+          if (frame.t % 16 === 0) anchors[frame.t] = frame.planes.map((p) => [p.x, p.y]);
+        }
+        if (historicPositions.size >= 32)
+          historicPositions.delete(historicPositions.keys().next().value);
+        historicPositions.set(n, anchors);
+      }
+      record.positions = historicPositions.get(n);
+    }
+    return record;
   }
   function settle(id, nonce, cfg, result, now) {
     const packed = gzipSync(JSON.stringify(result.inputs), { level: 1 });

@@ -10,7 +10,17 @@ export function reconstruct(record) {
   };
   const g = Sky.create(cfg),
     frames = [g.frame()];
-  while (!g.state.done) frames.push(g.tick(record?.inputs[g.state.t]));
+  while (!g.state.done) {
+    const frame = g.tick(record?.inputs[g.state.t]);
+    const positions = record?.positions?.[frame.t];
+    if (positions) {
+      positions.forEach(([x, y], i) => {
+        g.state.planes[i].x = frame.planes[i].x = x;
+        g.state.planes[i].y = frame.planes[i].y = y;
+      });
+    }
+    frames.push(frame);
+  }
   if (record && (g.state.t !== record.length || record.winner !== g.state.winner))
     throw Error('记录与当前规则不匹配');
   const { events, winner, t } = g.state;
@@ -20,6 +30,8 @@ export function reconstruct(record) {
       b = name(e.target);
     const text = {
       start: '进入空域',
+      shrink: '第 ' + e.what + ' 次缩圈，圈外减速 50%，每秒损失 2 点耐久',
+      closed: '安全区已完全闭合，全场持续减速并扣血',
       loot: a + ' 拾取' + skills[e.what],
       rock: a + ' 击碎小陨石',
       use: a + ' 使用' + skills[e.what],
@@ -34,7 +46,12 @@ export function reconstruct(record) {
             ? b + ' 反弹自伤出局'
             : a + ' ' + e.what + '击落 ' + b,
       fault: a + ' 策略异常出局',
-      end: winner < 0 ? '平局' : name(winner) + ' 获胜',
+      end:
+        winner < 0
+          ? frames.at(-1).planes.some((p) => p.hp)
+            ? '旧规则超时平局'
+            : '全员出局，平局'
+          : name(winner) + ' 获胜',
     }[e.type];
     return { ...e, text };
   });
@@ -58,6 +75,10 @@ export function reconstruct(record) {
 export function report(game, i) {
   const { frames, cfg, winner, length, events } = game,
     p = frames.at(-1).planes[i];
+  let exposed = 0,
+    wall = 0,
+    longestWall = 0,
+    wallEnd = 0;
   let full = 0,
     empty = 0,
     lock = 0,
@@ -71,6 +92,13 @@ export function report(game, i) {
   for (let step = 1; step <= life; step++) {
     const frame = frames[step],
       q = frame.planes[i];
+    if (Sky.outside(q, frame.zone)) exposed++;
+    const onEdge = q.x === 24 || q.x === Sky.W - 24 || q.y === 24 || q.y === Sky.H - 24;
+    wall = cfg.ruleset >= 9 && onEdge && Sky.dist(q, frames[step - 1].planes[i]) < 0.01 ? wall + 1 : 0;
+    if (wall > longestWall) {
+      longestWall = wall;
+      wallEnd = step;
+    }
     if (!first && q.shots > 0) first = step;
     if (q.lock) lock++;
     if (q.slots === 3) full++;
@@ -87,10 +115,13 @@ export function report(game, i) {
     }
     if (q.flash && !initial) initial = step;
   }
-  const moments = events.filter((e) => e.who === i || e.target === i || e.type === 'end');
+  const moments = events.filter(
+    (e) => e.who === i || e.target === i || ['end', 'shrink', 'closed'].includes(e.type),
+  );
   const add = (t, text) => {
     if (t) moments.push({ t, text });
   };
+  if (longestWall >= 2 * FPS) add(wallEnd - longestWall + 1, '持续顶墙 ' + duration(longestWall));
   add(first, '首次开火');
   add(initial, '首次受伤');
   add(finalTwo, '进入最后两强');
@@ -112,6 +143,8 @@ export function report(game, i) {
     p.items +
     ' 件道具，空仓 ' +
     duration(empty) +
+    (cfg.ruleset >= 10 ? '，圈外停留 ' + duration(exposed) : '') +
+    (longestWall >= 2 * FPS ? '，最长连续顶墙 ' + duration(longestWall) : '') +
     (cfg.ruleset < 8 ? '，失控 ' + duration(lock) : '') +
     '。标记反弹 ' +
     p.bankShots +
@@ -120,15 +153,19 @@ export function report(game, i) {
     ' 次。';
   const reason = events.find((e) => e.target === i && e.type === 'kill')?.what;
   const tip =
-    reason === '撞机'
-      ? '检查交会前 0.5 秒的相对航向，提前向侧后方脱离，并在接触前使用护盾。'
-      : lock > life * 0.1
-        ? '本场沿用旧碰撞规则。对比边界和陨石附近的航向，尝试提早一个转弯半径避让。'
-        : p.shots && p.hits / p.shots < 0.3
-          ? '普通弹命中率低于 30%。用目标速度预瞄，分散三发子弹的射击时间。'
-          : full > life * 0.5
-            ? '超过一半时间弹仓满载。试着扩大有效射击距离，观察是否提高有效命中次数。'
-            : '对比最近交会前后的转向和剩余弹药，验证保留最后一发能否改善近距离交火。';
+    longestWall >= 2 * FPS
+      ? '连续顶墙时仍在向外推进。预测位置要按机身边界裁剪，并让脱困转向优先于追击。'
+      : reason === '圈外损伤'
+        ? '按圈外半速估算回撤时间，在下一次缩圈前预留转向和避障距离。'
+        : reason === '撞机'
+          ? '检查交会前 0.5 秒的相对航向，提前向侧后方脱离，并在接触前使用护盾。'
+          : lock > life * 0.1
+            ? '本场沿用旧碰撞规则。对比边界和陨石附近的航向，尝试提早一个转弯半径避让。'
+            : p.shots && p.hits / p.shots < 0.3
+              ? '普通弹命中率低于 30%。用目标速度预瞄，分散三发子弹的射击时间。'
+              : full > life * 0.5
+                ? '超过一半时间弹仓满载。试着扩大有效射击距离，观察是否提高有效命中次数。'
+                : '对比最近交会前后的转向和剩余弹药，验证保留最后一发能否改善近距离交火。';
   const text = [
     'SKYRACE · ' + (cfg.round ? '第 ' + cfg.round + ' 局' : '策略试赛'),
     ...metrics.map(([k, v]) => k + ' ' + v),

@@ -32,6 +32,8 @@ test('visitor defaults persist without replacing saved pilots or OAuth display n
   const draft = guest.guestDoc().current;
   assert.match(draft.name, /^游客-\d{4}$/);
   assert.equal(guest.guestName(), draft.name);
+  assert.match(guest.guestId(), /^[A-F0-9]{12}$/);
+  assert.equal(guest.guestId(), guest.guestId());
   assert.equal(guest.guestDraft(), null);
   guest.saveGuest({ ...draft, name: '掠海' });
   assert.equal(guest.guestDoc().current.name, '掠海');
@@ -47,6 +49,7 @@ test('opening roster has unique AI guests, immutable profiles and no admin slots
   assert.equal(new Set(ids).size, 12);
   const players = ids.map(store.player);
   assert.equal(new Set(players.map((p) => p.nick)).size, 12);
+  assert(players.every((p) => p.name === p.nick));
   assert(players.every((p) => /^游客-\d{4}$/.test(p.nick) && p.simulated && !p.bot && p.revision === 1));
   assert.equal(store.get('SELECT COUNT(*) n FROM sessions').n, 0);
   assert.deepEqual(
@@ -54,6 +57,24 @@ test('opening roster has unique AI guests, immutable profiles and no admin slots
     official,
   );
   assert.throws(() => register(store, [{ ...list[0], code: 'changed' }]), /不同/);
+});
+
+test('simulated pilot upgrades keep scores and old replay labels use visitor numbers', async (t) => {
+  const store = database(t);
+  const { profiles, register, upgradeGuests } = require('./seed-ranked.cjs');
+  const ids = register(store, profiles());
+  const cfg = setup(ids.slice(0, 6).map((id) => store.player(id)));
+  cfg.team[0].name = '旧战机';
+  store.settle(ids[0], 'fixture', cfg, { inputs: [], stats: [], winner: 0, length: 0 }, Date.now());
+  const snapshot = store.get('SELECT summary FROM matches WHERE round=1').summary;
+  const before = ids.map((id) => store.player(id));
+  assert.equal((await upgradeGuests(store)).length, 3);
+  assert.deepEqual(await upgradeGuests(store), []);
+  assert.equal(ids.filter((id) => store.player(id).revision === 2).length, 3);
+  for (const p of before) assert.deepEqual({ ...store.player(p.id), revision: 1 }, { ...p });
+  assert.equal(store.replay(1).cfg.team[0].name, before[0].nick);
+  assert.equal(store.latest()[0].cfg.team[0].name, before[0].nick);
+  assert.equal(store.get('SELECT summary FROM matches WHERE round=1').summary, snapshot);
 });
 
 test('opening checks preserve ranked fault eliminations but reject divergent replay results', () => {
@@ -71,6 +92,67 @@ test('opening checks preserve ranked fault eliminations but reject divergent rep
   assert.throws(() => verify(cfg, { ...result, winner: 0 }), /回放校验失败/);
 });
 
+test('v10 shrinks proportionally and punishes exposure without changing v9 results', () => {
+  const Sky = require('../engine.js');
+  const zone = Sky.zoneAt(35 * Sky.FPS);
+  assert.equal(zone.left, 100);
+  assert.equal(zone.right, 1100);
+  assert.equal(zone.top / Sky.H, zone.left / Sky.W);
+  assert.equal(Sky.zoneAt(1200).left, 0);
+  assert.equal(Sky.zoneAt(1300).left, 50);
+  assert.equal(Sky.zoneAt(2400).left, 100);
+  assert.equal(Sky.outside({ x: 100, y: 380 }, zone), false);
+  assert(Sky.outside({ x: 600, y: 380 }, Sky.zoneAt(185 * Sky.FPS)));
+  const create = (ruleset) => {
+    const g = Sky.create({ ...setup([{ id: 'a' }, { id: 'b' }]), ruleset, obstacles: 0 });
+    const [a, b] = g.state.planes;
+    Object.assign(a, { x: 24, y: 24, a: Math.PI });
+    Object.assign(b, { x: 1176, y: 736, a: 0 });
+    return g;
+  };
+  const step = (g) => g.tick({ commands: [{ turn: 0 }, { turn: 0 }] });
+  const game = create(10);
+  const [a, b] = game.state.planes;
+  const legacy = create(9);
+  for (let i = 0; i < 2800; i++) {
+    step(game);
+    step(legacy);
+  }
+  assert.equal(legacy.state.done, true);
+  assert.equal(legacy.state.winner, -1);
+  assert.equal(legacy.frame().zone, null);
+  assert.equal(game.state.done, false);
+  assert(a.hp < 100 && a.hp === b.hp);
+  while (!game.state.done && game.state.t < 5000) step(game);
+  assert.equal(game.state.winner, -1);
+  assert.equal(game.state.events.filter((e) => e.type === 'kill' && e.what === '圈外损伤').length, 2);
+  const flight = create(10);
+  flight.state.t = 1400;
+  const p = flight.state.planes[0];
+  Object.assign(p, { x: 40, y: 200, a: 0, zoneTicks: 19 });
+  p.buffs.shield = 1402;
+  step(flight);
+  assert(Math.abs(p.x - 41.4) < 1e-8);
+  assert.equal(p.hp, 100);
+  step(flight);
+  assert.equal(p.hp, 99);
+  p.x = 600;
+  step(flight);
+  assert(Math.abs(p.x - 602.8) < 1e-8);
+  p.x = 40;
+  p.buffs.boost = 1450;
+  flight.tick({ commands: [{ turn: 0, brake: true }, { turn: 0 }] });
+  assert(Math.abs(p.x - (40 + (168 * 0.5 * 0.68) / 40)) < 1e-8);
+});
+test('validated strategies see the upcoming zone and current exposure counter', async () => {
+  await simulate([
+    `function decide(s){
+    if (s.zone.stage !== 0 || s.zone.nextAt !== 1200 || s.zone.right !== 1200 ||
+        s.zone.bottom !== 760 || s.zone.closed || s.me.zoneTicks !== 0) throw Error();
+    return { turn: 0 };
+  }`,
+  ]);
+});
 test('3-hour recovery, carry remainder, stop at cap', () => {
   const p = { anchor: 0, tickets: 8 };
   assert.equal(quota(p, REFILL - 1).left, 8);
@@ -171,6 +253,10 @@ test('OAuth sessions validate state, PKCE and both provider profile shapes using
     const active = { headers: { cookie: 'session=' + headers.session } };
     assert.equal(a.accountHint(active), key === 'google' ? 'm***@example.com' : '');
     assert.equal(a.accountHint({ headers: {} }), '');
+    assert.equal(
+      s.roster().find((p) => p.id === id).publicEmail,
+      key === 'google' ? 'm***@e***.com' : null,
+    );
     assert(!JSON.stringify(s.roster()).includes('example.com'));
     assert(!JSON.stringify(s.player(id)).includes('example.com'));
     assert(!JSON.stringify(s.all('SELECT * FROM session_hints')).includes('member@example.com'));
@@ -240,7 +326,7 @@ test('guest trials never create a player or change rank, claim requires an authe
   assert.equal(result.cfg.team[0].key, 'guest');
   assert.equal(result.cfg.team[0].name, draft.name);
   assert.equal(result.cfg.team[0].nick, '游客-8712');
-  assert.equal(result.cfg.ruleset, 9);
+  assert.equal(result.cfg.ruleset, 10);
   assert.equal(JSON.stringify(result).includes('function plan'), false);
   assert.deepEqual(store.roster(), before);
   assert.equal(store.recentPage().total, 0);

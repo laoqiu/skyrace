@@ -4,7 +4,7 @@
   const W = 1200,
     H = 760,
     FPS = 40,
-    limit = 70 * FPS,
+    legacyLimit = 70 * FPS,
     TAU = Math.PI * 2;
   const pilots = [
     ['赤隼', '#ff5147', 76, 65, 32],
@@ -38,7 +38,12 @@
     LOCK_TICKS = 16,
     RESET_TICKS = 24;
   const rules = Object.freeze({
-    version: 9,
+    version: 10,
+    zoneInterval: 30 * FPS,
+    zoneDuration: 5 * FPS,
+    zoneStages: 6,
+    zoneSpeed: 0.5,
+    zoneDamageTicks: FPS / 2,
     laserRange: 420 * 4,
     clearance: 24,
     hitDistance: 21,
@@ -52,7 +57,6 @@
     pelletDamage: 10,
     pelletLife: 56,
     FPS,
-    limit,
     maxRate: MAX_RATE,
     rateStep: RATE_STEP,
     lockTicks: LOCK_TICKS,
@@ -172,7 +176,40 @@
     }
     return { points, contacts, bounces };
   }
+  // Tiny runtime differences in sin/cos can grow during repeated curved contacts.
+  // Snap persistent coordinates, not velocities or hit radii, below rendering precision.
+  const snap = (value) => Math.round(value * 1e7) / 1e7;
+  function snapPosition(p) {
+    p.x = snap(p.x);
+    p.y = snap(p.y);
+  }
+  // Equal fractional insets preserve the aspect ratio and give each side equal swept area.
+  function zoneAt(t) {
+    const { zoneInterval, zoneDuration, zoneStages } = rules;
+    const stage = Math.min(Math.floor(t / zoneInterval), zoneStages);
+    const age = t - stage * zoneInterval;
+    const moving = stage > 0 && age < zoneDuration;
+    const fraction = (stage - (moving ? 1 - age / zoneDuration : 0)) / zoneStages;
+    const left = (W * fraction) / 2;
+    const top = (H * fraction) / 2;
+    return {
+      left,
+      top,
+      right: W - left,
+      bottom: H - top,
+      stage,
+      moving,
+      nextAt: stage < zoneStages ? (stage + 1) * zoneInterval : null,
+      closed: fraction >= 1,
+    };
+  }
+  function outside(p, zone) {
+    return (
+      zone && (zone.closed || p.x < zone.left || p.x > zone.right || p.y < zone.top || p.y > zone.bottom)
+    );
+  }
   function create(cfg) {
+    const shrinking = (cfg.ruleset ?? rules.version) >= 10;
     const modern = (cfg.ruleset ?? rules.version) >= 9;
     const legacy = cfg.ruleset === 5;
     const hardLimits = (cfg.ruleset ?? rules.version) >= 8;
@@ -227,6 +264,7 @@
         items: 0,
         item: '',
         pickedAt: -FPS,
+        ...(shrinking ? { zoneTicks: 0 } : {}),
         recallAt: 0,
         volleys: 0,
         pelletHits: 0,
@@ -237,10 +275,12 @@
         death: 0,
       };
     });
+    if (shrinking) planes.forEach(snapPosition);
     const history = planes.map(() => []),
       brains = planes.map(() => ({}));
     const state = {
       t: 0,
+      zone: shrinking ? zoneAt(0) : null,
       planes,
       rocks: [],
       drops: [],
@@ -257,6 +297,7 @@
     function moveRock(q, t) {
       q.x = q.bx + Math.sin(q.phase + t * 0.009) * q.travel;
       q.y = q.by + Math.cos(q.phase + t * 0.009) * q.travel * 0.82;
+      if (shrinking) snapPosition(q);
     }
     function spawn(big) {
       const r = big
@@ -306,6 +347,7 @@
       const { t, planes, balls, rocks, drops, winner, done } = state;
       return {
         t,
+        zone: state.zone,
         planes: planes.map((p) => ({ ...p, buffs: { ...p.buffs } })),
         balls: balls.map((b) => ({ ...b })),
         rocks: rocks.map((q) => ({ ...q })),
@@ -642,6 +684,10 @@
       const t = ++state.t,
         fx = [],
         live = planes.filter((p) => p.hp > 0);
+      const zone = shrinking ? zoneAt(t) : null;
+      if (zone && zone.stage !== state.zone.stage) log('shrink', -1, zone.stage);
+      if (zone?.closed && !state.zone.closed) log('closed');
+      state.zone = zone;
       const effect = (type, p, owner = -1) => fx.push({ type, x: p.x, y: p.y, owner, t });
       for (const q of state.rocks) {
         if (q.flash) q.flash--;
@@ -798,6 +844,7 @@
           p.kickX = p.kickY = 0;
           brains[p.id] = {};
           constrain(p, true);
+          if (shrinking) snapPosition(p);
           fx.push({ type: 'rewind', t, owner: p.id, ...from, tx: p.x, ty: p.y });
         } else {
           if (p.lock) {
@@ -807,7 +854,9 @@
           } else p.omega = acceleration(p.omega, m.turn || 0);
           p.a += p.omega / FPS;
           const speed =
-            (p.buffs.boost ? 168 : 112) * ((manual || cfg.competition) && m.brake ? 0.68 : 1);
+            (p.buffs.boost ? 168 : 112) *
+            ((manual || cfg.competition) && m.brake ? 0.68 : 1) *
+            (outside(p, zone) ? rules.zoneSpeed : 1);
           const x = p.x,
             y = p.y;
           p.x += (Math.cos(p.a) * speed + p.kickX) / FPS;
@@ -815,6 +864,7 @@
           p.kickX *= 0.92;
           p.kickY *= 0.92;
           constrain(p);
+          if (shrinking) snapPosition(p);
           p.path += Math.hypot(p.x - x, p.y - y);
         }
         if (!p.hp) continue;
@@ -1057,8 +1107,19 @@
         return true;
       });
       state.rocks = state.rocks.filter((q) => q.hp !== 0);
+      // Check exposure after movement, including rewind and obstacle corrections.
+      // Resolve the whole step before selecting a survivor, even on simultaneous eliminations.
+      if (zone) {
+        for (const p of live) {
+          if (!p.hp || !outside(p, zone) || p.buffs.shield) continue;
+          if (++p.zoneTicks === rules.zoneDamageTicks) {
+            p.zoneTicks = 0;
+            hurt(p, 1, -1, '圈外损伤');
+          }
+        }
+      }
       const left = planes.filter((p) => p.hp);
-      if (left.length < 2 || t >= limit) {
+      if (left.length < 2 || (!shrinking && t >= legacyLimit)) {
         state.done = true;
         state.winner = left.length === 1 ? left[0].id : -1;
         log('end', state.winner);
@@ -1071,7 +1132,8 @@
     W,
     H,
     FPS,
-    limit,
+    zoneAt,
+    outside,
     reloadLabel,
     create,
     pilots,

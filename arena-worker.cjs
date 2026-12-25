@@ -103,6 +103,7 @@ function observation(g, past) {
   const old = past[t + 1 + Sky.rules.rewindDelay - 3 * Sky.FPS];
   return JSON.stringify({
     t,
+    zone: g.state.zone && Sky.zoneAt(t + 1),
     planes,
     balls,
     rocks: rocks.map(({ id, x, y, r, hp, big, phase, travel }) => ({

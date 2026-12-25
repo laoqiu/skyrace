@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const { FPS, limit, skills, clamp, pilots } = Sky;
+const { FPS, skills, clamp, pilots } = Sky;
 const shapes = {
   guard: 'M12 2 3 6v6c0 5 6 9 9 10 3-1 9-5 9-10V6ZM8 12l3 3 5-6',
   bank: 'M3 17 11 5l10 12m-7-1 7 1-1-7',
@@ -94,7 +94,7 @@ function buttonState() {
   $('liveBar').hidden = !live;
   $('liveKind').textContent = cfg.competition ? '实时对战' : manual ? '手动训练' : '本地训练';
   $('matchDetails').textContent =
-    (cfg.round ? '第 ' + cfg.round + ' 局 · ' : '') + cfg.team.length + ' 机混战 · 70 秒上限';
+    (cfg.round ? '第 ' + cfg.round + ' 局 · ' : '') + cfg.team.length + ' 机混战 · 每 30 秒缩圈';
   $('train').hidden = cfg.competition;
   $('play').hidden = live && !manual;
   $('again').hidden = cfg.competition;
@@ -113,7 +113,7 @@ function buttonState() {
   $('moments').hidden = live;
 }
 function markers() {
-  $('timeline').max = live ? limit : frames.length - 1;
+  $('timeline').max = frames.length - 1;
   $('markers').innerHTML = game.state.events
     .filter((e) => e.type === 'kill')
     .map((e) => '<b style="left:' + (e.t * 100) / $('timeline').max + '%"></b>')
@@ -336,7 +336,7 @@ function render() {
             ? '实时对战'
             : '训练实况';
   $('clock').textContent = $('elapsed').textContent = time(tick);
-  $('duration').textContent = time(live ? limit : frames.length - 1);
+  $('duration').textContent = time(frames.length - 1);
   $('timeline').value = tick;
   $('timeline').style.setProperty('--p', (tick * 100) / $('timeline').max + '%');
   if (manual) {
@@ -874,7 +874,7 @@ function show(page) {
       (location.protocol === 'file:'
         ? ''
         : '<p><a href="/RULES.md" target="_blank" rel="noopener">查看竞赛规则与编程接口 ↗</a></p><b>官方排位</b><p>提交后按入队顺序等待，每 3 分钟检查一次。满 6 架开赛，未满顺延。平局不计负，累计 3 负淘汰，重新参赛需提交新策略。</p><p>各版本独立参赛，按胜场数排名，同胜场并列，淘汰后保留成绩。</p>') +
-      '<b>最后存活的一架获胜</b><p>全场自由飞行。每架战机耐久 100，两机中心距离小于 24 时，无盾者炸机，开盾者存活。双盾可交错通过。撞机不计击落，撞陨石损失 8 点。70 秒仍有多架存活，或全部出局则平局。</p>' +
+      '<b>最后存活的一架获胜</b><p>全场自由飞行。每架战机耐久 100，两机中心距离小于 24 时，无盾者炸机，开盾者存活。双盾可交错通过。撞机不计击落，接触边界和陨石不会扣血。每 30 秒缩圈，圈外减速 50%，每秒损失 2 点耐久。同一步全部出局则平局。</p>' +
       '<b>转向惯性与失控</b><p>机头决定飞行和射击方向。每秒 40 步，最大角速度 5.2 弧度/秒，每步最多改变 1.8 弧度/秒。从直飞到满舵需要 0.075 秒，从满左舵到满右舵需要 0.15 秒。满舵时松开还会转约 7.16°，瞄准时要提前收舵。</p>' +
       '<p>边界和陨石会挡住战机，可沿表面飞行，不反弹、不扣血、不失控。弹丸仍会反射。</p>' +
       '<b>弹仓与反弹</b><p>开局满仓 3 发，按住开火可连射，最小间隔 0.15 秒。缺弹时每 1 秒补 1 发，期间射击不重置计时。彩色点表示余弹，数字为下一发补充倒计时，满仓显示横线。普通弹伤害 16，最多飞行 4 秒，可在边界和陨石上反复弹射，也可能击中自己。子弹消失不返还弹药。</p>' +

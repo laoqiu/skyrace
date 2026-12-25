@@ -417,6 +417,24 @@ function createArt(air) {
     }
     c.restore();
   }
+  function drawZone(zone, mini = false) {
+    if (!zone?.stage) return;
+    const { left, top, right, bottom, moving, closed } = zone;
+    c.save();
+    c.fillStyle = mini ? 'rgba(231,86,40,.075)' : 'rgba(218,60,25,.055)';
+    c.fillRect(0, 0, W, top);
+    c.fillRect(0, bottom, W, H - bottom);
+    c.fillRect(0, top, left, bottom - top);
+    c.fillRect(right, top, W - right, bottom - top);
+    if (!closed) {
+      c.strokeStyle = moving ? '#ffab68' : '#fb814abf';
+      c.lineWidth = mini ? 4 : 2;
+      c.lineCap = 'butt';
+      c.setLineDash(mini ? [40, 20] : [28, 14]);
+      c.strokeRect(left, top, right - left, bottom - top);
+    }
+    c.restore();
+  }
   function draw(frames, t, team, focus, follow, shake, camera, now = performance.now()) {
     if (frames !== previousFrames || t < previousTick || t - previousTick > 6) resetLabels();
     previousFrames = frames;
@@ -452,6 +470,7 @@ function createArt(air) {
           '#c4c4c9',
           5,
         );
+    drawZone(f.zone);
     for (const q of f.rocks) rock(q, t);
     for (const d of f.drops) pickup(d.kind, d.x, d.y, t);
     for (let j = Math.max(0, t - Sky.rules.echoFade); j <= t; j++) {
@@ -510,6 +529,7 @@ function createArt(air) {
     c.clearRect(0, 0, W, H);
     for (let j = 0; j < 1200; j += 120) path([j, 0, j, H], '#19191d', 2);
     for (let j = 0; j < 760; j += 120) path([0, j, W, j], '#19191d', 2);
+    drawZone(frames[t].zone, true);
     for (const q of frames[t].rocks) circle(q.x, q.y, q.r, q.big ? '#65656f' : '#43434a');
     for (const p of frames[t].planes) {
       const col = team[p.id].color;

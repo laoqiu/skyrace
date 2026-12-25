@@ -16,7 +16,7 @@ import { ChevronRight, Plane, Play, ArrowUpRight } from 'lucide-react';
 import { api, date, duration, rate, total } from './api';
 import { go } from './router';
 const guestStyles = new Map(
-  Object.values(guests).flatMap((names) => styles.map((style) => [names[style.id], style.name])),
+  Object.keys(guests).flatMap((id) => styles.map((style) => [id + '-' + style.id, style.name])),
 );
 
 export function Photo({ p }) {
@@ -27,16 +27,19 @@ export function Photo({ p }) {
     </Avatar>
   );
 }
+export function publicLabel(p) {
+  if (p.bot) return p.nick;
+  if (p.publicEmail) return p.publicEmail;
+  const id = p.id.replaceAll('-', '').slice(0, 12).toUpperCase();
+  return (p.simulated ? 'AI · ' : '') + 'ID ' + id;
+}
 export function Pilot({ p }) {
   return (
     <button className="pilot" onClick={() => go('player/' + p.id)}>
       <Photo p={p} />
       <span>
         <strong>{p.name}</strong>
-        <small>
-          {p.nick}
-          {p.simulated ? ' · AI' : ''}
-        </small>
+        <small title={publicLabel(p)}>{publicLabel(p)}</small>
       </span>
     </button>
   );
@@ -46,7 +49,9 @@ export function Board({ state }) {
   const rows = state.players
     .filter(total)
     .map((p, i) => ({ ...p, rank: i + 1 }))
-    .filter((p) => (p.name + ' ' + p.nick).toLowerCase().includes(search.toLowerCase()));
+    .filter((p) =>
+      [p.name, p.nick, publicLabel(p)].join(' ').toLowerCase().includes(search.toLowerCase()),
+    );
   return (
     <section className="page">
       <PageHeading
@@ -173,7 +178,8 @@ export function Profile({ state, id }) {
       </div>
       {p.simulated ? (
         <p className="text-sm text-muted-foreground">
-          AI 模拟游客 · {guestStyles.get(p.name) || '自主策略'} · 由模型生成策略，按正式排位规则计分。
+          AI 模拟游客 · {guestStyles.get(p.simulatedSlot) || '自主策略'} ·
+          由模型生成策略，按正式排位规则计分。
         </p>
       ) : null}
       {list.length > 0 && <Radar id={id} list={list.slice(0, 30)} />}
@@ -232,7 +238,9 @@ export function Free({ state, initial, play, busy }) {
       </div>
       <div className="choices">
         {others
-          .filter((p) => (p.nick + p.name).toLowerCase().includes(filter.toLowerCase()))
+          .filter((p) =>
+            [p.name, p.nick, publicLabel(p)].join(' ').toLowerCase().includes(filter.toLowerCase()),
+          )
           .map((p) => (
             <Field orientation="horizontal" key={p.id}>
               <FieldLabel className="pick">
@@ -245,8 +253,7 @@ export function Free({ state, initial, play, busy }) {
                 <span>
                   {p.name}
                   <small>
-                    {p.nick}
-                    {p.simulated ? ' · AI' : ''} · {p.wins} 胜
+                    {publicLabel(p)} · {p.wins} 胜
                   </small>
                 </span>
               </FieldLabel>

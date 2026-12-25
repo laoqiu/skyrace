@@ -242,6 +242,16 @@ main.shell {
   font-size: 12px;
   pointer-events: none;
 }
+.zone-status,
+.zone-warning {
+  color: #ffad73;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.zone-status {
+  border-left: 1px solid #ffffff36;
+  padding-left: 7px;
+}
 .status i {
   background: #4ddca0;
   border-radius: 50%;

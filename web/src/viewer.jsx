@@ -62,6 +62,16 @@ function Events({ events, jump }) {
     </div>
   );
 }
+function ZoneStatus({ zone, tick }) {
+  if (!zone) return null;
+  const seconds = Math.ceil((zone.nextAt - tick) / Sky.FPS);
+  const text = zone.closed ? '全域危险' : zone.moving ? '安全区收缩中' : seconds + 's 后缩圈';
+  return (
+    <span className="zone-status" title="圈外推进速度减半，每秒损失 2 点耐久">
+      {text}
+    </span>
+  );
+}
 function Track({ game, tick, focus }) {
   const ref = useRef();
   const art = useMemo(() => createArt(document.createElement('canvas')), []);
@@ -220,6 +230,7 @@ export function Viewer({ record, state, autoplay, next, back, review = false }) 
           <i />
           {ended ? '已结束' : playing ? '回放中' : '已暂停'}　{frame.planes.filter((p) => p.hp).length} /{' '}
           {team.length}
+          {!ended && <ZoneStatus zone={frame.zone} tick={tick} />}
         </div>
         {ended && (
           <Outcome
@@ -377,7 +388,7 @@ export function Viewer({ record, state, autoplay, next, back, review = false }) 
             <h2>
               <Activity />
               {title}
-              {record?.cfg.ruleset < 9 && (
+              {record?.cfg.ruleset < Sky.rules.version && (
                 <small title="按比赛时的历史规则播放">旧规则 v{record.cfg.ruleset}</small>
               )}
             </h2>
@@ -411,7 +422,14 @@ export function Viewer({ record, state, autoplay, next, back, review = false }) 
                 style={{ color: p.color, opacity: frame.planes[i].hp ? 1 : 0.52 }}
               >
                 <span className="truncate">{p.name}</span>
-                <b>{frame.planes[i].hp || '出局'}</b>
+                <b>
+                  {!!frame.planes[i].hp && Sky.outside(frame.planes[i], frame.zone) && (
+                    <span className="zone-warning" title="速度减半，持续损失耐久">
+                      圈外{' '}
+                    </span>
+                  )}
+                  {frame.planes[i].hp || '出局'}
+                </b>
                 <div>
                   <i style={{ width: frame.planes[i].hp + '%' }} />
                 </div>

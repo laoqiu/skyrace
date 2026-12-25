@@ -295,7 +295,8 @@ function App() {
           <DialogHeader>
             <DialogTitle>登录 SKYRACE</DialogTitle>
             <DialogDescription>
-              登录后可认领游客战机、保存策略并参加排位。昵称和头像会公开展示，邮箱仅用于本人确认登录账号。
+              登录后可认领游客战机、保存策略并参加排位。昵称和头像会公开展示。排行榜显示脱敏邮箱（如
+              m***@e***.com），没有邮箱时显示站内 ID。
             </DialogDescription>
           </DialogHeader>
           {['github', 'google']

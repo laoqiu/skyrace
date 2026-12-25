@@ -22,6 +22,22 @@ export function guestName() {
   return temporaryName;
 }
 
+let transientId;
+export function guestId() {
+  const key = 'sky.guest.id';
+  const saved = read(key);
+  if (typeof saved === 'string' && /^[A-F0-9]{12}$/.test(saved)) return saved;
+  transientId ??= Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  )
+    .join('')
+    .toUpperCase();
+  try {
+    localStorage.setItem(key, JSON.stringify(transientId));
+  } catch {}
+  return transientId;
+}
+
 export function guestDoc() {
   const versions = read(savedKey) || [];
   const current = versions[0] || {

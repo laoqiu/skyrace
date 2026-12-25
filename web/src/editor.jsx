@@ -25,7 +25,7 @@ import rules from '../../RULES.md?raw';
 import { PageHeading } from './page-heading';
 import { Photo } from './boards';
 
-import { guestName, guestDoc, guestDraft, saveGuest, clearClaimedGuest } from './guest';
+import { guestId, guestName, guestDoc, guestDraft, saveGuest, clearClaimedGuest } from './guest';
 
 export function Editor({ state, refresh, busy, play, login }) {
   const guest = !state.me;
@@ -158,7 +158,7 @@ export function Editor({ state, refresh, busy, play, login }) {
             <strong>{me.nick}</strong>
             <small>
               {guest ? (
-                '仅保存在此浏览器'
+                'ID ' + guestId() + ' · 仅本机'
               ) : (
                 <>
                   {me.wins} 胜 · {me.draws} 平 · {me.losses} 负 · {rate(me)}
