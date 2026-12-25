@@ -17,7 +17,7 @@ import {
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
 import { RulesDialog } from './rules-dialog';
-import { ChevronDown, Zap } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Zap } from 'lucide-react';
 import { api } from './api';
 import { currentPage, followLink, go, onNavigation } from './router';
 import { Photo, Board, Free, Profile } from './boards';
@@ -181,7 +181,7 @@ function App() {
     <>
       <header>
         <div className="shell headerbar">
-          <a className="logo" href="/" onClick={followLink}>
+          <a className="logo" href="/" aria-label="SKYRACE 观赛大厅" onClick={followLink}>
             <svg viewBox="0 0 46 34" width="40">
               <path fill="currentColor" d="M0 5h16l7 10L39 0h7L23 33z" />
               <path fill="#ffbc68" d="M5 18h8l10 15H16zM25 33L43 12h-7z" />
@@ -209,6 +209,18 @@ function App() {
           </nav>
           <div className="tools">
             <RulesDialog />
+            <Button asChild variant="ghost" size="sm">
+              <a
+                className="github-link"
+                href="https://github.com/laoqiu/skyrace"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="GitHub 项目仓库（在新标签页打开）"
+              >
+                GitHub
+                <ArrowUpRight className="hideNarrow" aria-hidden="true" />
+              </a>
+            </Button>
             {me ? (
               <>
                 <Tickets state={state} />
@@ -216,7 +228,7 @@ function App() {
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost">
                       <Photo p={me} />
-                      <span className="hideNarrow">{me.nick}</span>
+                      <span className="hideNarrow max-w-28 truncate">{me.nick}</span>
                       <ChevronDown data-icon="inline-end" />
                     </Button>
                   </DropdownMenuTrigger>

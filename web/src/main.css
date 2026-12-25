@@ -419,12 +419,33 @@ textarea.code {
 .analysis .stage {
   margin-top: 16px;
 }
+@media (max-width: 1200px) {
+  .headerbar .hideNarrow {
+    display: none;
+  }
+}
+@media (max-width: 810px) {
+  .headerbar .quota small {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  .headerbar .tools button svg[data-icon="inline-end"] {
+    display: none;
+  }
+  .headerbar:has(.quota) .logo b {
+    display: none;
+  }
+}
 @media (max-width: 1040px) {
   .headerbar {
     gap: 18px;
   }
   .headerbar .tools {
     gap: 5px;
+  }
+  .headerbar .github-link {
+    padding-inline: 5px;
   }
   .hideNarrow {
     display: none;
