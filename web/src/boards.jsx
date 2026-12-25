@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { guestDoc } from './guest';
+import styles from '../../racers/styles.json';
+import guests from '../../racers/guests.json';
+
 import { Radar } from './radar';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -12,6 +15,10 @@ import { PageHeading } from './page-heading';
 import { ChevronRight, Plane, Play, ArrowUpRight } from 'lucide-react';
 import { api, date, duration, rate, total } from './api';
 import { go } from './router';
+const guestStyles = new Map(
+  Object.values(guests).flatMap((names) => styles.map((style) => [names[style.id], style.name])),
+);
+
 export function Photo({ p }) {
   return (
     <Avatar>
@@ -26,7 +33,10 @@ export function Pilot({ p }) {
       <Photo p={p} />
       <span>
         <strong>{p.name}</strong>
-        <small>{p.nick}</small>
+        <small>
+          {p.nick}
+          {p.simulated ? ' · AI' : ''}
+        </small>
       </span>
     </button>
   );
@@ -161,6 +171,11 @@ export function Profile({ state, id }) {
           </div>
         ))}
       </div>
+      {p.simulated ? (
+        <p className="text-sm text-muted-foreground">
+          AI 模拟游客 · {guestStyles.get(p.name) || '自主策略'} · 由模型生成策略，按正式排位规则计分。
+        </p>
+      ) : null}
       {list.length > 0 && <Radar id={id} list={list.slice(0, 30)} />}
       <h2>排位记录</h2>
       <Records list={list} showResult />
@@ -230,7 +245,8 @@ export function Free({ state, initial, play, busy }) {
                 <span>
                   {p.name}
                   <small>
-                    {p.nick} · {p.wins} 胜
+                    {p.nick}
+                    {p.simulated ? ' · AI' : ''} · {p.wins} 胜
                   </small>
                 </span>
               </FieldLabel>

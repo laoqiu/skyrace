@@ -25,11 +25,11 @@ import rules from '../../RULES.md?raw';
 import { PageHeading } from './page-heading';
 import { Photo } from './boards';
 
-import { guestDoc, guestDraft, saveGuest, clearClaimedGuest } from './guest';
+import { guestName, guestDoc, guestDraft, saveGuest, clearClaimedGuest } from './guest';
 
 export function Editor({ state, refresh, busy, play, login }) {
   const guest = !state.me;
-  const me = state.me || { id: 'guest', nick: '游客' };
+  const me = state.me || { id: 'guest', nick: guestName() };
   const [claim, setClaim] = useState(null);
   const [candidate, setCandidate] = useState(() => (guest ? null : guestDraft()));
   const [doc, setDoc] = useState(null),

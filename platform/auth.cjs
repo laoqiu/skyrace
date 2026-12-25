@@ -161,7 +161,7 @@ function auth(store, origin, env, local) {
     const nick = String(p.nick || '')
       .trim()
       .slice(0, 64);
-    const displayName = !nick || nick.includes('@') ? '飞行员' : nick;
+    const displayName = !nick || nick.includes('@') ? null : nick;
     signIn(req, res, store.login(key + ':' + p.id, displayName, p.avatar || ''), p.hint);
     res.writeHead(302, { Location: '/create' });
     res.end();

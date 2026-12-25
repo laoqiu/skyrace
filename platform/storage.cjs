@@ -1,11 +1,12 @@
 'use strict';
 const { DatabaseSync } = require('node:sqlite');
-const { randomUUID } = require('node:crypto');
+const { randomInt, randomUUID } = require('node:crypto');
 const { gzipSync, gunzipSync } = require('node:zlib');
 const { examples } = require('../strategy.js');
 const { check, quota, START } = require('./rules.cjs');
 
-const fields = 'id,name,nick,avatar,provider,bot,wins,draws,losses,lastPicked,revision';
+const fields =
+  "id,name,nick,avatar,provider,bot,wins,draws,losses,lastPicked,revision,identity LIKE 'sim:%' AS simulated";
 function openStore(file, seeds = require('./seeds.cjs')) {
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
@@ -52,17 +53,19 @@ function openStore(file, seeds = require('./seeds.cjs')) {
   function insertRevision(id, n, form, now) {
     run('INSERT INTO revisions VALUES(?,?,?,?,?,?)', id, n, now, form.name, form.provider, form.code);
   }
+  // Simulated guests have no OAuth identity, never get a login session and are not admin bots.
   function login(identity, nick, avatar = '', seed = null) {
     return transaction(() => {
       const row = get('SELECT id FROM players WHERE identity=?', identity);
       if (row) {
-        if (!seed) run('UPDATE players SET nick=?,avatar=? WHERE id=?', nick, avatar, row.id);
+        if (!seed)
+          run('UPDATE players SET nick=COALESCE(?,nick),avatar=? WHERE id=?', nick, avatar, row.id);
         return row.id;
       }
       const id = randomUUID(),
         now = Date.now();
       const form = {
-        name: seed?.name || '飞行员-' + id.slice(0, 5),
+        name: seed?.name || '游客-' + randomInt(1000, 10000),
         provider: seed ? seed.provider || 'SKYRACE' : '自研',
         code: seed ? seed.code : examples[0].code,
       };
@@ -70,11 +73,11 @@ function openStore(file, seeds = require('./seeds.cjs')) {
         'INSERT INTO players(id,identity,nick,avatar,name,provider,bot,revision,tickets,anchor) VALUES(?,?,?,?,?,?,?,?,?,?)',
         id,
         identity,
-        nick,
+        nick || form.name,
         avatar,
         form.name,
         form.provider,
-        Number(!!seed),
+        Number(!!seed && !identity.startsWith('sim:')),
         form.code ? 1 : 0,
         START,
         now,

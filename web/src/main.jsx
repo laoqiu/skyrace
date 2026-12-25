@@ -21,7 +21,7 @@ import { ArrowUpRight, ChevronDown, Zap } from 'lucide-react';
 import { api } from './api';
 import { currentPage, followLink, go, onNavigation } from './router';
 import { Photo, Board, Free, Profile } from './boards';
-import { guestDoc } from './guest';
+import { guestDoc, guestName } from './guest';
 import { Editor } from './editor';
 import { Viewer } from './viewer';
 import './main.css';
@@ -128,7 +128,9 @@ function App() {
         Array.from(crypto.getRandomValues(new Uint8Array(18)), (v) =>
           v.toString(16).padStart(2, '0'),
         ).join('');
-      const profile = state.me ? { revision: state.me.revision } : { draft: guestDoc().current };
+      const profile = state.me
+        ? { revision: state.me.revision }
+        : { draft: guestDoc().current, guestName: guestName() };
       const result = await api(mode, { ...profile, ...params, nonce });
       if (mode === 'rank') {
         await refresh();

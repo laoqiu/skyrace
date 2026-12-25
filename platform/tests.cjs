@@ -12,6 +12,65 @@ function database(t) {
   t.after(() => store.db.close());
   return store;
 }
+test('visitor defaults persist without replacing saved pilots or OAuth display names', async (t) => {
+  const store = database(t);
+  const id = store.login('github:visitor', '飞羽');
+  const first = store.player(id);
+  assert.match(first.name, /^游客-\d{4}$/);
+  assert.equal(first.nick, '飞羽');
+  store.login('github:visitor', null);
+  assert.equal(store.player(id).name, first.name);
+  assert.equal(store.player(id).nick, first.nick);
+  const data = new Map();
+  global.localStorage = { getItem: (k) => data.get(k), setItem: (k, v) => data.set(k, v) };
+  global.Strategy = { examples };
+  t.after(() => {
+    delete global.localStorage;
+    delete global.Strategy;
+  });
+  const guest = await import('../web/src/guest.js');
+  const draft = guest.guestDoc().current;
+  assert.match(draft.name, /^游客-\d{4}$/);
+  assert.equal(guest.guestName(), draft.name);
+  assert.equal(guest.guestDraft(), null);
+  guest.saveGuest({ ...draft, name: '掠海' });
+  assert.equal(guest.guestDoc().current.name, '掠海');
+});
+
+test('opening roster has unique AI guests, immutable profiles and no admin slots or sessions', (t) => {
+  const store = database(t);
+  const { profiles, register } = require('./seed-ranked.cjs');
+  const list = profiles();
+  const official = store.bots().map((b) => b.id);
+  const ids = register(store, list);
+  assert.deepEqual(register(store, list), ids);
+  assert.equal(new Set(ids).size, 12);
+  const players = ids.map(store.player);
+  assert.equal(new Set(players.map((p) => p.nick)).size, 12);
+  assert(players.every((p) => /^游客-\d{4}$/.test(p.nick) && p.simulated && !p.bot && p.revision === 1));
+  assert.equal(store.get('SELECT COUNT(*) n FROM sessions').n, 0);
+  assert.deepEqual(
+    store.bots().map((b) => b.id),
+    official,
+  );
+  assert.throws(() => register(store, [{ ...list[0], code: 'changed' }]), /不同/);
+});
+
+test('opening checks preserve ranked fault eliminations but reject divergent replay results', () => {
+  const { verify } = require('./seed-ranked.cjs');
+  const cfg = setup([
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B' },
+  ]);
+  const result = {
+    inputs: [{ commands: [{ fault: '策略异常或超时' }, { turn: 0 }] }],
+    length: 1,
+    winner: 1,
+  };
+  assert.deepEqual(verify(cfg, result), ['A']);
+  assert.throws(() => verify(cfg, { ...result, winner: 0 }), /回放校验失败/);
+});
+
 test('3-hour recovery, carry remainder, stop at cap', () => {
   const p = { anchor: 0, tickets: 8 };
   assert.equal(quota(p, REFILL - 1).left, 8);
@@ -176,10 +235,11 @@ test('guest trials never create a player or change rank, claim requires an authe
   const opponents = [before[0].id];
   assert.equal((await post('free', { opponents })).status, 400);
   assert.equal((await post('free', { opponents, draft: { ...draft, code: '' } })).status, 400);
-  const result = await (await post('free', { draft, opponents })).json();
+  const result = await (await post('free', { draft, opponents, guestName: '游客-8712' })).json();
   assert(result.friendly);
   assert.equal(result.cfg.team[0].key, 'guest');
   assert.equal(result.cfg.team[0].name, draft.name);
+  assert.equal(result.cfg.team[0].nick, '游客-8712');
   assert.equal(result.cfg.ruleset, 9);
   assert.equal(JSON.stringify(result).includes('function plan'), false);
   assert.deepEqual(store.roster(), before);

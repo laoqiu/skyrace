@@ -9,10 +9,23 @@ function read(key) {
     return null;
   }
 }
+// Keep one name through page changes, including when storage is unavailable.
+const nameKey = 'sky.guest.name';
+let temporaryName;
+export function guestName() {
+  const stored = read(nameKey);
+  if (typeof stored === 'string' && /^游客-\d{4}$/.test(stored)) return stored;
+  temporaryName ??= '游客-' + (1000 + Math.floor(Math.random() * 9000));
+  try {
+    localStorage.setItem(nameKey, JSON.stringify(temporaryName));
+  } catch {}
+  return temporaryName;
+}
+
 export function guestDoc() {
   const versions = read(savedKey) || [];
   const current = versions[0] || {
-    name: '初航',
+    name: guestName(),
     provider: '自研',
     code: Strategy.examples[0].code,
     revision: 0,

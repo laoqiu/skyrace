@@ -15,6 +15,10 @@
 !racers/
 !racers/models.json
 !racers/*.js
+!racers/styles.json
+!racers/guests.json
+!racers/guests/
+!racers/guests/*.js
 !platform/
 !platform/*.cjs
 !platform/routes.mjs

@@ -12,7 +12,8 @@
     "test": "node check.cjs && node --test --test-concurrency=1 platform/tests.cjs cli/tests.cjs",
     "legacy": "node server.cjs",
     "build": "npm --prefix web run build",
-    "acceptance": "node platform/acceptance.cjs"
+    "acceptance": "node platform/acceptance.cjs",
+    "seed:ranked": "node platform/seed-ranked.cjs"
   },
   "bin": {
     "skyrace": "cli/skyrace.cjs"

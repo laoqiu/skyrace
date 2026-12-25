@@ -91,7 +91,14 @@ function createApp({ store, origin, local = false, env = process.env, runMatch =
     const ranked = mode === 'rank';
     const draft = !ranked && input.draft ? validateProfile(input.draft) : null;
     check(id || draft, '游客试赛需要提供战机策略');
-    const me = id ? store.player(id) : { id: 'guest', nick: '游客', revision: 0, bot: 0 };
+    const me = id
+      ? store.player(id)
+      : {
+          id: 'guest',
+          nick: /^游客-\d{4}$/.test(input.guestName) ? input.guestName : '游客',
+          revision: 0,
+          bot: 0,
+        };
     if (ranked) {
       check(typeof input.nonce === 'string' && /^[a-f0-9-]{36}$/.test(input.nonce), '缺少排位请求编号');
       const saved = store.recorded(id, input.nonce);

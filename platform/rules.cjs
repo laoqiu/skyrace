@@ -84,11 +84,12 @@ function setup(players) {
     '#ffa8ed',
     '#86cc96',
   ];
-  const team = players.map(({ id, name, provider, nick, bot, revision }, i) => ({
+  const team = players.map(({ id, name, provider, nick, bot, revision, simulated }, i) => ({
     key: id,
     name,
     provider,
     nick,
+    ...(simulated ? { simulated: true } : {}),
     bot,
     revision,
     color: colors[i],
