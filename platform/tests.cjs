@@ -686,6 +686,9 @@ test('hashed files negotiate compression, page entries revalidate and sidecars s
   t.after(() => fs.rmSync(dir, { force: true, recursive: true }));
   fs.mkdirSync(path.join(dir, 'assets'));
   fs.writeFileSync(path.join(dir, 'index.html'), 'shell');
+  for (const view of ['watch', 'review', 'replay']) {
+    fs.writeFileSync(path.join(dir, view + '.html'), view);
+  }
   const name = 'assets/index-AbX_10-x.js',
     body = 'console.log("OK")';
   for (const [suffix, data] of [
@@ -718,6 +721,17 @@ test('hashed files negotiate compression, page entries revalidate and sidecars s
     assert.equal(r.headers.get('vary'), 'Accept-Encoding');
     assert.equal(r.headers.get('cache-control'), 'public, max-age=31536000, immutable');
     assert.equal(await r.text(), body);
+  }
+  for (const [route, view] of [
+    ['', 'watch'],
+    ['review/2', 'review'],
+    ['replay/3', 'replay'],
+    ['archive/4', 'replay'],
+  ]) {
+    const response = await get(route);
+    assert.equal(response.headers.get('cache-control'), 'no-cache');
+    assert.equal(await response.text(), view);
+    assert.equal((await get(view + '.html')).status, 404);
   }
   const page = await get('leaders');
   assert.equal(page.headers.get('cache-control'), 'no-cache');

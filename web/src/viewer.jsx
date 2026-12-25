@@ -1,7 +1,7 @@
 import Sky from '../../engine.js';
 import createArt from '../../draw.js';
 import sfx from '../../audio.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -31,6 +31,7 @@ import { flightCamera } from './camera';
 import { reconstruct, report } from './analysis';
 import { duration, copy, download } from './api';
 import { go } from './router';
+import { ReplayNotice } from './replay-loading';
 import { Recent } from './recent';
 import { Outcome } from './outcome';
 
@@ -83,7 +84,16 @@ function Track({ game, tick, focus }) {
   }, [game, tick, focus]);
   return <canvas ref={ref} width="600" height="380" aria-label="轨迹与数据" />;
 }
-export default function Viewer({ record, state, autoplay, next, back, review = false }) {
+export default function Viewer({
+  record,
+  state,
+  autoplay,
+  next,
+  back,
+  review = false,
+  loading,
+  preload,
+}) {
   const game = useMemo(() => reconstruct(record), [record]);
   const {
     length,
@@ -107,6 +117,7 @@ export default function Viewer({ record, state, autoplay, next, back, review = f
   const ranked = Boolean(record?.round && !record.legacy);
   const recap = ranked ? review : localReview;
   const [recentOpen, setRecentOpen] = useState(false);
+  const waiting = !!loading;
   const advance = useRef(next);
   advance.current = next;
   const stage = useRef(),
@@ -141,11 +152,11 @@ export default function Viewer({ record, state, autoplay, next, back, review = f
     setMsg('');
     window.scrollTo(0, 0);
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (recap) setPlaying(false);
     art.current = createArt(canvas.current, Sky);
   }, [game, recap]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     let request;
     const render = (now) => {
       const shake = frame.fx?.some((e) => e.type === 'boom') ? 3 : 0;
@@ -157,7 +168,7 @@ export default function Viewer({ record, state, autoplay, next, back, review = f
     return () => cancelAnimationFrame(request);
   }, [camera, tick, focus]);
   useEffect(() => {
-    if (!playing || recentOpen) return;
+    if (!playing || recentOpen || waiting) return;
     let start = performance.now(),
       request,
       remaining = 0;
@@ -175,18 +186,22 @@ export default function Viewer({ record, state, autoplay, next, back, review = f
     }
     request = requestAnimationFrame(step);
     return () => cancelAnimationFrame(request);
-  }, [playing, speed, game, sound, recentOpen, camera]);
+  }, [playing, speed, game, sound, recentOpen, camera, waiting]);
   useEffect(() => {
-    if (!ended || !autoplay || recap || recentOpen) return;
+    if (ended && !waiting && !recap) preload?.();
+  }, [ended, waiting, recap, preload]);
+  useEffect(() => {
+    if (!ended || !autoplay || recap || recentOpen || waiting) return;
     const timer = setTimeout(() => {
       if (advance.current) advance.current();
       else seek(0, true);
     }, 6000);
     return () => clearTimeout(timer);
-  }, [ended, autoplay, recap, recentOpen]);
+  }, [ended, autoplay, recap, recentOpen, waiting]);
   useEffect(() => {
     const key = (e) => {
-      if (recentOpen || e.target.closest('button,input,textarea,[role=dialog],[role=option]')) return;
+      if (waiting || recentOpen || e.target.closest('button,input,textarea,[role=dialog],[role=option]'))
+        return;
       if (e.key === ' ') {
         e.preventDefault();
         toggle();
@@ -229,22 +244,25 @@ export default function Viewer({ record, state, autoplay, next, back, review = f
             if (p) follow(p.id);
           }}
         />
-        <div className="status">
-          <i />
-          {ended ? '已结束' : playing ? '回放中' : '已暂停'}　{frame.planes.filter((p) => p.hp).length} /{' '}
-          {team.length}
-          {!ended && <ZoneStatus zone={frame.zone} tick={tick} />}
-        </div>
+        {!waiting && (
+          <div className="status">
+            <i />
+            {ended ? '已结束' : playing ? '回放中' : '已暂停'}　{frame.planes.filter((p) => p.hp).length}{' '}
+            / {team.length}
+            {!ended && <ZoneStatus zone={frame.zone} tick={tick} />}
+          </div>
+        )}
+        {loading && <ReplayNotice {...loading} />}
         {ended && (
           <Outcome
             game={game}
             replay={() => seek(0, true)}
             review={recap ? null : changeRecap}
-            auto={autoplay && !recap && !recentOpen}
+            auto={autoplay && !recap && !recentOpen && !waiting}
           />
         )}
       </div>
-      <div className="controls">
+      <div className="controls" inert={waiting}>
         <Button size="icon-sm" aria-label={playing ? '暂停' : '播放'} onClick={toggle}>
           {playing ? <Pause /> : <Play />}
         </Button>
@@ -408,13 +426,13 @@ export default function Viewer({ record, state, autoplay, next, back, review = f
                 <History data-icon="inline-start" />
                 最近比赛
               </Button>
-              <Button size="sm" variant="outline" onClick={changeRecap}>
+              <Button size="sm" variant="outline" disabled={waiting} onClick={changeRecap}>
                 对局复盘 ↗
               </Button>
             </div>
           </div>
           {player}
-          <div className="roster">
+          <div className="roster" inert={waiting}>
             {team.map((p, i) => (
               <button
                 key={i}
@@ -437,7 +455,7 @@ export default function Viewer({ record, state, autoplay, next, back, review = f
             ))}
           </div>
         </div>
-        <aside className="telemetry">
+        <aside className="telemetry" inert={waiting}>
           <section className="panel feed">
             <div className="lineup">
               <h2>

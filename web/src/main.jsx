@@ -16,6 +16,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
+import { ReplayLoading } from './replay-loading';
+import { useReplay } from './use-replay';
 import { MatchProgress } from './match-progress';
 import { RulesDialog } from './rules-dialog';
 import { ArrowUpRight, ChevronDown, Zap } from 'lucide-react';
@@ -25,12 +27,22 @@ import { Photo, Board, Free, Profile } from './boards';
 import { guestDoc, guestName } from './guest';
 import './main.css';
 
-import { pages } from './page-heading';
+import { Navigation } from './navigation';
 const loadEditor = () => import('./editor');
 const Editor = lazy(loadEditor);
 const loadViewer = () => import('./viewer');
-const Viewer = lazy(loadViewer);
-const nav = Object.entries(pages);
+const Viewer = lazy(() =>
+  loadViewer().catch(() => ({
+    default: ({ review, autoplay }) => (
+      <ReplayLoading
+        lobby={autoplay}
+        review={review}
+        error="播放组件加载失败，请重新载入页面。"
+        retry={() => location.reload()}
+      />
+    ),
+  })),
+);
 function Tickets({ state }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -56,8 +68,7 @@ function App() {
   const [state, setState] = useState(),
     [match, setMatch] = useState(null),
     [error, setError] = useState('');
-  const [record, setRecord] = useState(),
-    [login, setLogin] = useState(false),
+  const [login, setLogin] = useState(false),
     [trial, setTrial] = useState();
   const [round, setRound] = useState(0),
     [cycle, setCycle] = useState(0);
@@ -98,40 +109,15 @@ function App() {
   useEffect(() => {
     if (lobby && !round && newest) setRound(newest);
   }, [lobby, round, newest]);
+  const selected = round || newest;
   const key = explicit
     ? (page === 'review' ? 'replay' : page) + '/' + arg
-    : lobby && round
-      ? 'replay/' + round
-      : lobby && state && !newest
-        ? 'demo'
-        : '';
-  useEffect(() => {
-    if (!key || (record?.key === key && record.value)) return;
-    let cancelled = false;
-    const [route, r] = key.split('/');
-    let timer;
-    function loadRecord() {
-      api(route, route === 'demo' ? {} : { round: Number(r) })
-        .then((value) => {
-          if (!cancelled) setRecord({ key, value });
-        })
-        .catch((e) => {
-          if (!cancelled) {
-            if (route === 'replay' && e.message === '对局不存在') {
-              setRecord({ key, missing: true });
-              return;
-            }
-            setError(e.message);
-            if (route === 'demo') timer = setTimeout(loadRecord, 5000);
-          }
-        });
-    }
-    loadRecord();
-    return () => {
-      clearTimeout(timer);
-      cancelled = true;
-    };
-  }, [key]);
+    : lobby && state
+      ? selected
+        ? 'replay/' + selected
+        : 'demo'
+      : '';
+  const { record, setRecord, preload, failure, retry } = useReplay(key);
   async function play(mode, params, save) {
     if (submitting.current) return;
     submitting.current = true;
@@ -191,17 +177,42 @@ function App() {
       setError(e.message);
     }
   }
-  if (!state) return <main>{error || '正在连接空域…'}</main>;
-  const { me, players, recent } = state;
+  const { me, recent = [] } = state || {};
+  function adjacent(step) {
+    const index = recent.findIndex((v) => v.round === selected);
+    return recent[index < 0 ? 0 : (index + step + recent.length) % recent.length]?.round;
+  }
   const move = (step) => {
-    const index = recent.findIndex((v) => v.round === round);
-    setRound(recent[index < 0 ? 0 : (index + step + recent.length) % recent.length]?.round || 0);
-    setCycle((i) => i + 1);
+    const target = adjacent(step);
+    if (target === selected) setCycle((i) => i + 1);
+    else setRound(target);
   };
+  const pending = key && key !== record?.key;
+  const notice = {
+    message: !state
+      ? '连接空域中…'
+      : key === 'demo'
+        ? '正在准备官方演示赛…'
+        : key
+          ? '正在载入第 ' + key.split('/')[1] + ' 场…'
+          : '正在载入战局…',
+    error: !state ? error : failure,
+    retry: !state
+      ? () => {
+          setError('');
+          refresh().catch((e) => setError(e.message));
+        }
+      : retry,
+  };
+  const loading =
+    lobby || explicit || page === 'trial' ? (
+      <ReplayLoading lobby={lobby} review={page === 'review'} {...notice} />
+    ) : (
+      <p role="status">载入中…</p>
+    );
   const viewer = () => {
     if (page === 'trial' && !trial) return <Button onClick={() => go('free')}>重新开始自由赛</Button>;
-    if (key === 'demo' && record?.key !== key) return <p>正在准备官方演示赛…</p>;
-    if ((key && key !== record?.key) || (lobby && !round && newest)) return <p>载入对局…</p>;
+    if (pending && !record?.value) return loading;
     if (key && record?.missing) {
       return (
         <div className="lineup panel">
@@ -221,7 +232,9 @@ function App() {
     const replay = page === 'trial' ? trial : key ? record.value : null;
     return (
       <Viewer
-        key={`${key || path}:${cycle}`}
+        key={`${record?.key || path}:${cycle}`}
+        loading={pending ? notice : null}
+        preload={lobby && recent.length > 1 ? () => preload(adjacent(1)) : null}
         state={state}
         record={replay}
         review={page === 'review'}
@@ -235,32 +248,15 @@ function App() {
     <>
       <header>
         <div className="shell headerbar">
-          <a className="logo" href="/" aria-label="SKYRACE 观赛大厅" onClick={followLink}>
-            <svg viewBox="0 0 46 34" width="40">
-              <path fill="currentColor" d="M0 5h16l7 10L39 0h7L23 33z" />
-              <path fill="#ffbc68" d="M5 18h8l10 15H16zM25 33L43 12h-7z" />
-            </svg>
-            <b>
-              SKY<span>RACE</span>
-            </b>
-          </a>
-          <nav>
-            {nav.map(([id, label]) => (
-              <a
-                href={'/' + id}
-                key={label}
-                aria-current={page === id || (id === '' && explicit) ? 'page' : undefined}
-                onClick={(event) => {
-                  if (followLink(event) && id === '' && lobby) {
-                    setCycle((v) => v + 1);
-                    setRound(newest || 0);
-                  }
-                }}
-              >
-                {label}
-              </a>
-            ))}
-          </nav>
+          <Navigation
+            active={explicit ? '' : page}
+            onLink={(event) => {
+              if (followLink(event) && event.currentTarget.pathname === '/' && lobby) {
+                if (selected === newest) setCycle((v) => v + 1);
+                setRound(newest || 0);
+              }
+            }}
+          />
           <div className="tools">
             <RulesDialog />
             <Button asChild variant="ghost" size="sm">
@@ -275,7 +271,9 @@ function App() {
                 <ArrowUpRight className="hideNarrow" aria-hidden="true" />
               </a>
             </Button>
-            {me ? (
+            {!state ? (
+              <span className="account-placeholder" aria-hidden="true" />
+            ) : me ? (
               <>
                 <Tickets state={state} />
                 <DropdownMenu>
@@ -309,7 +307,7 @@ function App() {
         </div>
       </header>
       <main className="shell">
-        {error && (
+        {error && (state || !(lobby || explicit || page === 'trial')) && (
           <div className="error" role="alert">
             {error}{' '}
             <Button variant="ghost" onClick={() => setError('')}>
@@ -317,8 +315,10 @@ function App() {
             </Button>
           </div>
         )}
-        <Suspense fallback={<p>载入中…</p>}>
-          {page === 'create' ? (
+        <Suspense fallback={loading}>
+          {!state ? (
+            loading
+          ) : page === 'create' ? (
             <Editor
               key={me?.id || 'guest'}
               state={state}
@@ -345,31 +345,33 @@ function App() {
         <a href="/privacy.html">隐私说明</a>
       </footer>
       {match && <MatchProgress match={match} dismiss={() => setMatch(null)} />}
-      <Dialog open={login} onOpenChange={setLogin}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>登录 SKYRACE</DialogTitle>
-            <DialogDescription>
-              登录后可认领游客战机、保存策略并参加排位。昵称和头像会公开展示。排行榜显示脱敏邮箱（如
-              m***@e***.com），没有邮箱时显示站内 ID。
-            </DialogDescription>
-          </DialogHeader>
-          {['github', 'google']
-            .filter((key) => state.providers.includes(key))
-            .map((key) => (
-              <Button key={key} variant="outline" onClick={() => location.assign('/auth/' + key)}>
-                使用 {key === 'github' ? 'GitHub' : 'Google'} 登录
-              </Button>
-            ))}
-          <a className="privacy-link" href="/privacy.html" target="_blank" rel="noreferrer">
-            了解登录信息的使用方式 ↗
-          </a>
-          {!state.providers.length && !state.local && (
-            <p>暂时无法登录，你仍可以使用游客战机参加自由赛。</p>
-          )}
-          {state.local && <Button onClick={() => sign('local')}>本机体验账号</Button>}
-        </DialogContent>
-      </Dialog>
+      {state && (
+        <Dialog open={login} onOpenChange={setLogin}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>登录 SKYRACE</DialogTitle>
+              <DialogDescription>
+                登录后可认领游客战机、保存策略并参加排位。昵称和头像会公开展示。排行榜显示脱敏邮箱（如
+                m***@e***.com），没有邮箱时显示站内 ID。
+              </DialogDescription>
+            </DialogHeader>
+            {['github', 'google']
+              .filter((key) => state.providers.includes(key))
+              .map((key) => (
+                <Button key={key} variant="outline" onClick={() => location.assign('/auth/' + key)}>
+                  使用 {key === 'github' ? 'GitHub' : 'Google'} 登录
+                </Button>
+              ))}
+            <a className="privacy-link" href="/privacy.html" target="_blank" rel="noreferrer">
+              了解登录信息的使用方式 ↗
+            </a>
+            {!state.providers.length && !state.local && (
+              <p>暂时无法登录，你仍可以使用游客战机参加自由赛。</p>
+            )}
+            {state.local && <Button onClick={() => sign('local')}>本机体验账号</Button>}
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }

@@ -51,7 +51,19 @@ function staticFiles(root = path.join(__dirname, '..', 'web', 'dist')) {
     files.set(name.split(path.sep).join('/'), { type, variants, etag: 'W/"' + hash + '"' });
   }
   return (req, res, pathname) => {
-    const name = isPage(pathname) ? 'index.html' : pathname.slice(1);
+    let name = pathname.slice(1);
+    check(!/^(watch|review|replay)\.html$/.test(name), '没有该页面', 404);
+    if (isPage(pathname)) {
+      const shell =
+        pathname === '/'
+          ? 'watch.html'
+          : pathname.startsWith('/review/')
+            ? 'review.html'
+            : /^\/(archive|replay)\//.test(pathname)
+              ? 'replay.html'
+              : 'index.html';
+      name = files.has(shell) ? shell : 'index.html';
+    }
     const entry = files.get(name);
     check(entry, '没有该页面', 404);
     const { type, variants, etag } = entry;
