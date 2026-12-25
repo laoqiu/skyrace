@@ -387,9 +387,9 @@ tbody tr:nth-child(3) td i {
   min-width: 0;
 }
 .pilot-account {
-  display: grid;
-  justify-items: start;
-  gap: 10px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 .pilot-account .pilot span:not([data-slot]) {
   max-width: none;
@@ -481,6 +481,23 @@ textarea.code {
   }
   .choices {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (760px < width <= 920px) {
+  .identity {
+    gap: 14px;
+    padding-inline: 12px;
+  }
+  .pilot-account,
+  .pilot-account .pilot {
+    gap: 6px;
+  }
+  .pilot-account button {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .pilot-account .pilot small {
+    font-size: 11px;
   }
 }
 @media (max-width: 760px) {

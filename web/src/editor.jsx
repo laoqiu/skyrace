@@ -157,7 +157,7 @@ export function Editor({ state, refresh, busy, play, login }) {
             <Photo p={me} />
             <span>
               <strong>{me.nick}</strong>
-              <small>
+              <small className={guest ? 'font-mono' : undefined}>
                 {guest ? (
                   'ID:' + guestId()
                 ) : (
