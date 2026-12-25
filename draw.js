@@ -48,32 +48,51 @@ function createArt(air, Sky = globalThis.Sky) {
     c.shadowColor = color;
     c.shadowBlur = size;
   }
-  // Local x follows the long side. Damage only extends the original split.
+  // Hand-cut silhouettes in local wall coordinates. Filled polygons keep the
+  // rim wide, the bends angular and the tips sharp, even at spectator scale.
+  // prettier-ignore
+  const fracture = {
+    rim: [-7,0, -4,4, -1,4, 2,10, 10,8, 8,13, 18,10, 23,14, 36,10,
+          24,12, 19,8, 12,10, 15,5, 5,6, 4,2, 7,0],
+    spur: [2,5, -6,9, -6,8, -19,16, -8,11, -9,13, 4,8],
+    fork: [17,9, 24,5, 29,6, 44,2, 30,8, 25,7, 20,10],
+    split: [10,10, 4,15, -2,15, -6,19, -1,16, 5,17, 13,10],
+    end: [0,-6, 4,-3, 8,-4, 14,3, 24,0, 21,4, 44,1,
+          18,7, 20,3, 12,7, 7,1, 4,3, 0,7],
+    endFork: [12,4, 25,9, 30,7, 45,13, 30,9, 25,12, 12,7],
+  };
+
   function crack(q, length) {
-    const gen = random(q.id * 7919 + 543);
-    const start = length * (0.22 + gen() * 0.12);
-    const points = [start, 10];
-    const count = q.hp === 2 ? 5 : 10;
-    for (let j = 1; j <= count; j++) {
-      const x = j <= 5 ? start + ((length * 0.58 - start) * j) / 5 : length * (0.58 + (j - 5) * 0.077);
-      points.push(x, 10 + (j % 2 ? 1 : -1) * (1.5 + gen() * 3));
-    }
     c.save();
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
-    function split(points, w) {
+    c.beginPath();
+    c.rect(0, 0, length, 20);
+    c.clip();
+    const severe = q.hp === 1;
+    const marks = q.impacts.map(({ x, y }) => (q.width > q.height ? [x, y] : [y, 20 - x]));
+    for (const [i, [u, v]] of marks.entries()) {
+      const end = u === 0 || u === length;
+      const repeat = i && Math.hypot(u - marks[0][0], v - marks[0][1]) < 14;
+      const gen = random(q.id * 7919 + u * 503 + v * 61 + i * 97);
+      const direction = (u < length / 2 ? 1 : -1) * (repeat && Math.min(u, length - u) > 50 ? -1 : 1);
+      const inward = v < 10 ? 1 : -1;
+      const pieces = end ? [fracture.end] : [fracture.rim, fracture.spur];
+      if (severe) {
+        if (end) pieces.push(fracture.endFork);
+        else pieces.push(i ? fracture.split : fracture.fork);
+      }
       c.save();
-      c.translate(0, 1.2);
-      path(points, '#e2e3e9', w + 0.5);
+      c.translate(u, v);
+      c.scale(
+        direction * (0.84 + gen() * 0.28),
+        inward * (end ? Math.max(v, 20 - v) / 20 : 0.87 + gen() * 0.13),
+      );
+      // Paint the chipped lip before the dark cuts so forks join seamlessly.
+      c.translate(0, 0.85);
+      for (const points of pieces) path(points, '#dcdee8');
+      c.translate(0, -0.85);
+      for (const points of pieces) path(points, '#08090d');
       c.restore();
-      path(points, '#14141b', w);
     }
-    if (q.hp === 1) {
-      split([points[6], points[7], points[6] - 6, 15, points[6] - 5, 19], 1.8);
-      split([points[12], points[13], points[12] - 5, 4, points[12] + 1, 1], 2);
-      split([points[18], points[19], points[18] + 8, 17, points[18] + 7, 19], 1.6);
-    }
-    split(points, q.hp === 2 ? 2.8 : 4.2);
     c.restore();
   }
   function wall(q, t, mini = false) {
@@ -94,7 +113,7 @@ function createArt(air, Sky = globalThis.Sky) {
         for (let x = 2; x <= length - 15; x += 12) {
           path([x, 18, x + 9, 2, x + 15, 2, x + 6, 18], c.fillStyle);
         }
-        if (q.hp < 3) crack(q, length);
+        if (q.impacts?.length) crack(q, length);
       } else {
         c.fillStyle = lit ? '#eeeef2' : '#4a4b55';
         const count = Math.floor(length / 18);

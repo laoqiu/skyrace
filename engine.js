@@ -272,7 +272,7 @@
       remaining -= distance;
       if (target) return { points, contacts, target, bounces };
       if (stone) {
-        contacts.push(stone);
+        contacts.push({ obstacle: stone, x, y });
         if (stone.width ? stone.hp !== null : !stone.big) {
           const hp = (strength.get(stone) ?? stone.hp) - 2;
           if (hp <= 0) break;
@@ -852,13 +852,21 @@
         fx[fx.length - 1].cause = damage === 8 ? '陨石' : damage ? '战机' : '边界';
         if (damage) hurt(p, damage, -1, '撞击');
       }
-      function chip(q, n, owner) {
+      function chip(q, n, owner, x, y) {
         if (q.width) {
           wallFrame = null;
           q.hitAt = t;
           if (q.hp === null) return;
           q.hp = Math.max(0, q.hp - n);
-          if (!q.hp) {
+          if (q.hp) {
+            // Snap the projectile centre onto the panel edge. Earlier frames share
+            // the old array, so append without mutating their damage history.
+            const impact = {
+              x: clamp(Math.round(x - q.x), 0, q.width),
+              y: clamp(Math.round(y - q.y), 0, q.height),
+            };
+            q.impacts = [...(q.impacts || []), impact];
+          } else {
             effect('shatter', { x: q.x + q.width / 2, y: q.y + q.height / 2 }, owner);
             planes[owner].panels++;
             log('panel', owner, q.id);
@@ -1140,7 +1148,8 @@
             owner: p.id,
             t,
           });
-          for (const stone of contacts) if (stone.hp !== 0) chip(stone, 2, p.id);
+          for (const { obstacle, x, y } of contacts)
+            if (obstacle.hp !== 0) chip(obstacle, 2, p.id, x, y);
           if (target?.hp) {
             if (bounces && !target.buffs.shield) log('laserBank', p.id, bounces, target.id);
             effect('hit', target, p.id);
@@ -1213,7 +1222,7 @@
             y = b.y - dy;
           const hit = wallHit(state.walls, x, y, dx, dy, 1, 4);
           if (hit) {
-            chip(hit.q, 1, b.owner);
+            chip(hit.q, 1, b.owner, x + dx * hit.enter, y + dy * hit.enter);
             if (hit.q.hp === 0) return false;
             if (!b.bounce && b.plan) b.correctWall = b.plan.wall === hit.q.id;
             const v = reflect(hit.face, b.vx, b.vy);

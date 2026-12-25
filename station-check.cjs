@@ -149,6 +149,33 @@ test('first wall wins, armor reflects and third hit opens a passage without spaw
   assert.equal(beam.points[2], 700);
 });
 
+test('bullet and spread impacts start at opposite panel edges without changing past frames', () => {
+  const g = duel(3, false);
+  g.state.walls = [{ x: 500, y: 220, width: 20, height: 160, type: 'panel', hp: 3, id: 1 }];
+  const intact = g.frame();
+  const shot = { x: 490, y: 270, vx: 420, vy: 0, owner: 0, bounce: 0, end: 40, damage: 16 };
+  g.state.balls = [{ ...shot }];
+  const first = tick(g);
+  g.state.balls = [{ ...shot, x: 530, y: 340, vx: -420, spread: true }];
+  const second = tick(g);
+  assert.equal(intact.walls[0].impacts, undefined);
+  assert.deepEqual(first.walls[0].impacts, [{ x: 0, y: 50 }]);
+  assert.deepEqual(second.walls[0].impacts, [
+    { x: 0, y: 50 },
+    { x: 20, y: 120 },
+  ]);
+  assert.equal(second.walls[0].hp, 1);
+});
+
+test('reflected laser keeps the panel contact, not the previous bounce or final beam point', () => {
+  const g = duel(5, false);
+  Object.assign(g.state.planes[0], { x: 300, y: 100, a: -Math.PI / 4, item: 'laser' });
+  g.state.walls = [{ x: 500, y: 190, width: 180, height: 20, hp: 3, type: 'panel', id: 1 }];
+  const frame = tick(g, { ...stop, use: true });
+  assert.equal(frame.walls[0].hp, 1);
+  assert.deepEqual(frame.walls[0].impacts, [{ x: 90, y: 0 }]);
+});
+
 test('station strategy API exposes walls, validates movement and accepts bank markers', async () => {
   const { simulate } = require('./platform/rules.cjs');
   await simulate([
