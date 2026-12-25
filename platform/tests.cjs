@@ -56,6 +56,12 @@ test('opening roster has unique AI guests, immutable profiles and no admin slots
     official,
   );
   assert.throws(() => register(store, [{ ...list[0], code: 'changed' }]), /不同/);
+  const updated = { ...list[0], code: examples[0].code };
+  store.save(ids[0], 1, { ...updated, name: players[0].name });
+  assert.deepEqual(register(store, [updated]), [ids[0]]);
+  assert.deepEqual(register(store, list), ids);
+  assert.equal(store.player(ids[0]).revision, 2);
+  assert.throws(() => register(store, [{ ...updated, provider: '其他' }]), /不同/);
 });
 
 test('simulated pilot revisions keep scores and old replay labels use visitor numbers', async (t) => {

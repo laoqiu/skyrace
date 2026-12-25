@@ -5,7 +5,7 @@ function decide(s){
  const {abs,min,max,hypot:H,atan2:A,sin:S,cos:C,PI}=Math;
  const cl=(v,l,h)=>max(l,min(h,v)),wrap=a=>A(S(a),C(a));
  const dist=(a,b)=>H(a.x-b.x,a.y-b.y);
- if(!mem||!s.t||mem.t>=s.t)mem={side:p.id%2?1:-1,id:-1,stuck:0,way:null};
+ if(!mem||!s.t||mem.t>=s.t)mem={side:p.id%2?1:-1,id:-1,stuck:0,ax:p.x,ay:p.y,since:n,escape:0};
  const m=mem;m.t=s.t;
  const outside=(x,y)=>Z.closed||x<Z.left||x>Z.right||y<Z.top||y>Z.bottom;
  const out=outside(p.x,p.y),shield=p.buffs.shield||0,boost=p.buffs.boost||0;
@@ -23,7 +23,7 @@ function decide(s){
    if(abs(dy)>1e-8){d=u/dy;e=b/dy;if(d>e){let k=d;d=e;e=k}}
    let t=max(0,a,d);
    if(t<best&&t<min(c,e)-1e-7){
-    best=t;hit=w;nx=a>=d-1e-7?1:0;ny=d>=a-1e-7?1:0;
+    best=t;hit=w;nx=a>=d-1e-7;ny=d>=a-1e-7;
    }
   }
   return hit?{w:hit,t:best,nx,ny}:null;
@@ -32,30 +32,30 @@ function decide(s){
   X=cl(X,24,1176);Y=cl(Y,24,736);
   for(let w of near){
    let l=w.x-24,r=w.x+w.width+24;
-   if(y>w.y-24+1e-6&&y<w.y+w.height+24-1e-6){
+   if(y>w.y-23.999999&&y<w.y+w.height+23.999999){
     if(x<=l+1e-6&&X>l)X=l;
     if(x>=r-1e-6&&X<r)X=r;
    }
   }
   for(let w of near){
    let u=w.y-24,b=w.y+w.height+24;
-   if(X>w.x-24+1e-6&&X<w.x+w.width+24-1e-6){
+   if(X>w.x-23.999999&&X<w.x+w.width+23.999999){
     if(y<=u+1e-6&&Y>u)Y=u;
     if(y>=b-1e-6&&Y<b)Y=b;
    }
   }
   return [X,Y];
  }
- let q=null,best=-1e9,closest=1e6,close=null,threat=0;
+ let q=null,best=-1e9,closest=1e6,threat=0,hidden=false;
  for(let e of E){
   let d=dist(p,e),v=ray(p.x,p.y,e.x-p.x,e.y-p.y,4);
   let face=abs(wrap(A(p.y-e.y,p.x-e.x)-e.a));
   let danger=!v&&face<.25&&(e.slots||e.reload<8||e.item==="laser");
   let score=310-d*.66-(v?135:0)-e.hp*.55+(e.id===m.id?28:0)
    +(danger?45:0)-(e.buffs.shield>n+d/11?180:0)+(e.hp<=16?50:0);
-  if(score>best){best=score;q=e}
-  if(d<closest){closest=d;close=e}
-  if(danger&&d<320)threat+=1;
+  if(score>best){best=score;q=e;hidden=!!v}
+  closest=min(closest,d);
+  if(danger&&d<320)threat++;
  }
  if(q)m.id=q.id;
  let bullets=[],urgent=0;
@@ -86,7 +86,7 @@ function decide(s){
     let dx=x-p.x,dy=y-p.y;
     if(dx*dx+dy*dy<(32+4.3*k)**2){
      bullets.push([k,x,y,b.damage]);
-     if(H(dx-p.vx*k/40,dy-p.vy*k/40)<25&&k<=10)urgent=max(urgent,11-k);
+     if(k<=10&&H(dx-p.vx*k/40,dy-p.vy*k/40)<25)urgent=max(urgent,11-k);
     }
    }
   }
@@ -128,9 +128,8 @@ function decide(s){
   if(drop){goal=drop;task="抢补给"}
   else if(q){
    let d=dist(p,q),a=A(p.y-q.y,p.x-q.x);
-   let range=active&&shield>n+12&&!(q.buffs.shield>n)?0:
+   let range=active&&(shield>n+12||use)&&!(q.buffs.shield>n)?0:
     E.length>2?315:p.slots===0?260:175;
-   if(use&&p.item==="shield"&&d<85)range=0;
    if(q.buffs.shield>n)range=330;
    let tang=range===0?0:m.side*(d<380?105:42);
    goal={x:q.x+C(a)*range-S(a)*tang,y:q.y+S(a)*range+C(a)*tang};
@@ -138,38 +137,51 @@ function decide(s){
     goal.x=p.x+(600-p.x)*.2-S(a)*65*m.side;
     goal.y=p.y+(380-p.y)*.2+C(a)*65*m.side;
    }
+   if(hidden&&E.length===1&&p.slots>=2)goal={x:q.x,y:q.y};
    task=d<range-25?"拉开":d>range+85?"追击":"绕飞";
   }
-  if(!Z.closed){goal={x:cl(goal.x,L,R),y:cl(goal.y,T,B)}}
+  if(!Z.closed)goal={x:cl(goal.x,L,R),y:cl(goal.y,T,B)};
  }else task="避障";
- if(p.blocked&&H(p.vx,p.vy)<25)m.stuck++;else m.stuck=max(0,m.stuck-1);
- if(m.stuck>7){m.side=-m.side;m.way=null;m.stuck=0}
  let obstacle=ray(p.x,p.y,goal.x-p.x,goal.y-p.y,23.99);
+ let travel=obstacle||need||drop||hidden&&p.slots>=2;
+ if(!travel||H(p.x-m.ax,p.y-m.ay)>9){
+  m.ax=p.x;m.ay=p.y;m.since=n;
+ }
+ m.stuck=p.blocked&&H(p.vx,p.vy)<25?m.stuck+1:0;
+ if(m.stuck>7||n-m.since>21&&!urgent){
+  m.side=-m.side;m.avoid=m.way;m.way=null;m.stuck=0;
+  m.escape=n+28;m.since=n;
+ }
+ let escape=m.escape>n&&travel;
  if(obstacle){
   let w=obstacle.w,low=1e9,way=null;
   for(let x of [w.x-29,w.x+w.width+29])for(let y of [w.y-29,w.y+w.height+29]){
    if(x<24||x>1176||y<24||y>736)continue;
    let d=H(x-p.x,y-p.y);
-   if(d<4)continue;
+   if(d<12)continue;
    let cost=d+H(x-goal.x,y-goal.y);
-   if(ray(p.x,p.y,x-p.x,y-p.y,23.9))cost+=480;
+   let h=ray(p.x,p.y,x-p.x,y-p.y,23.9);
+   if(h)cost+=h.w===w?420:520;
    if(ray(x,y,goal.x-x,goal.y-y,23.9))cost+=65;
    if(m.way&&m.way.x===x&&m.way.y===y)cost-=38;
+   if(escape&&m.avoid&&m.avoid.x===x&&m.avoid.y===y)cost+=240;
    if(cost<low){low=cost;way={x,y}}
   }
   if(way){goal=way;m.way=way}
  }else m.way=null;
  let dir=A(goal.y-p.y,goal.x-p.x),move={x:0,y:0},top=-1e12,px=p.x,py=p.y;
- let horizon=bullets.length?18:12;
+ let horizon=bullets.length?18:12,D=dist(p,goal);
  let paths=Array.from({length:19},()=>[]);
  for(let b of bullets)paths[b[0]].push(b);
  let enemies=E.filter(e=>dist(p,e)<350);
- for(let i=0;i<14;i++){
-  let a=dir+i*PI/6,ux=i===12?0:i===13?cl(p.vx/speed,-1,1):C(a),uy=i===12?0:i===13?cl(p.vy/speed,-1,1):S(a);
-  let x=p.x,y=p.y,vx=p.vx,vy=p.vy,score=0,fx=x,fy=y,hit=0;
+ for(let i=0;i<15;i++){
+  let a=dir+i*PI/6,u=cl(D*40/(speed*horizon),.18,1);
+  let ux=i===12?0:i===13?p.vx/speed:i===14?C(dir)*u:C(a);
+  let uy=i===12?0:i===13?p.vy/speed:i===14?S(dir)*u:S(a);
+  let x=p.x,y=p.y,vx=p.vx,vy=p.vy,score=0,fx=x,fy=y,hit=0,md=D;
   let protection=use&&p.item==="shield"?n+40:shield;
   for(let k=1;k<=horizon;k++){
-   let v=(fast&& (use||boost>=n+k)?168:112)*(outside(x,y)?.5:1);
+   let v=(fast&&(use||boost>=n+k)?168:112)*(outside(x,y)?.5:1);
    let dx=ux*v-vx,dy=uy*v-vy,f=min(1,v*.1/(H(dx,dy)||1));
    vx+=dx*f;vy+=dy*f;
    let cap=max(1,H(vx,vy)/v);
@@ -182,6 +194,7 @@ function decide(s){
    }
    x=X;y=Y;
    if(k===1){fx=x;fy=y}
+   if(obstacle&&D<80)md=min(md,H(x-goal.x,y-goal.y));
    let safe=protection>=n+k;
    if(!safe){
     for(let b of paths[k]){
@@ -194,7 +207,7 @@ function decide(s){
     for(let e of enemies){
      let dx=x-e.x-e.vx*k/40,dy=y-e.y-e.vy*k/40,d=H(dx,dy);
      if(!safe){
-      if(d<25)score-=4000;
+      if(d<26)score-=4000;
       else if(d<55)score-=(55-d)*3;
       if(d<240&&(e.slots||e.reload<=k||e.item==="laser")){
        let angle=abs(wrap(A(dy,dx)-e.a-e.omega*min(k,3)/40));
@@ -209,14 +222,18 @@ function decide(s){
     }
    }
   }
-  score+=(H(p.x-goal.x,p.y-goal.y)-H(x-goal.x,y-goal.y))*(need?2.5:1.15);
-  score+=min(12,H(x-p.x,y-p.y))*.38;
+  let end=H(x-goal.x,y-goal.y),moved=H(x-p.x,y-p.y);
+  if(obstacle&&md<12)end=md+.12*(end-md);
+  score+=(D-end)*(need?2.5:1.15)+min(12,moved)*.38;
   if(m.move)score+=(ux*m.move.x+uy*m.move.y)*3;
-  if(p.blockedTicks>=2&&H(x-p.x,y-p.y)<5)score-=80;
+  if(p.blockedTicks>=2&&moved<5)score-=80;
+  if(escape)score+=min(20,moved)*2.8;
   if(score>top){top=score;move={x:ux,y:uy};px=fx;py=fy;m.hit=hit}
  }
  m.move=move;
  if(urgent||m.hit)task="闪避";
+ else if(escape)task="避障";
+ else if(!move.x&&!move.y)task="悬停";
  if(p.recallAt===n&&m.back){px=m.back.x;py=m.back.y}
  let aim=p.a,fire=false,bank=null,wall=null,laser=false,range=0;
  if(q){
@@ -245,9 +262,8 @@ function decide(s){
      let len=H(mx-px,my-py);
      if(len>=bestPath||len>range+250)continue;
      if(ray(px,py,x-px,y-py,4,w)||ray(x,y,tx-x,ty-y,4,w))continue;
-     let ang=A(my-py,mx-px);
      if(abs(wrap(A(ty-y,tx-x)-A(py-y,px-x)))<.13)continue;
-     bestPath=len;aim=ang;bank={wall:w.id,target:q.id};
+     bestPath=len;aim=A(my-py,mx-px);bank={wall:w.id,target:q.id};
     }
    }
    if(bank)range=bestPath;
@@ -277,8 +293,7 @@ function decide(s){
   let clear=!h||h.t*(range+20)>range-12;
   let bounce=bank&&h&&h.w.id===bank.wall;
   let panel=wall&&h&&h.w===wall;
-  let risk=h&&h.t*(range+20)<57&&h.w.hp!==1&&!active&&
-   (h.nx?abs(cy)<.48:abs(cx)<.48);
+  let risk=h&&h.t*(range+20)<57&&h.w.hp!==1&&!active&&(h.nx?abs(cy)<.48:abs(cx)<.48);
   if(laser&&diff<Math.asin(min(.98,20/max(22,range))))use=true;
   if(ready&&p.item==="spread"&&!active&&range<195&&aligned&&clear&&!bank&&!wall&&!(q.buffs.shield>n+range/11))use=true;
   fire=!!(ammo&&aligned&&!risk&&(panel||bounce||clear&&!wall&&!bank)&&

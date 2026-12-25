@@ -1,3 +1,5 @@
+let stallFrames=0, evadeFrames=0, evadeSide=1;
+
 function decide(s){
 "use strict";
 const n=s.t+1,p=s.me,z=s.zone,W=s.walls||[],E=s.enemies||[],B=s.balls||[],D=s.drops||[];
@@ -51,6 +53,22 @@ for(let i=0;i<dirs.length;i++){
  for(let j=0;j<D.length;j++){const d=dist(q.x,q.y,D[j].x,D[j].y);
   if(d<230)sc+=(230-d)*.18;
  }
+
+if(i===0){const speed=Math.hypot(p.vx,p.vy);
+ if(speed<8)stallFrames++;else stallFrames=0;
+ if(evadeFrames>0)evadeFrames--;
+ else if(stallFrames>=28){
+   let nd=null,ndd=1e18;
+   for(let j=0;j<E.length;j++){const d=dist(p.x,p.y,E[j].x,E[j].y);if(d<ndd){ndd=d;nd=E[j];}}
+   evadeSide=nd?((nd.y-p.y>=0)?1:-1):1;
+   evadeFrames=18;stallFrames=0;
+ }
+}
+if(evadeFrames>0){
+ const ex=evadeSide*m.y,ey=-evadeSide*m.x;
+ sc+=(ex+ey)*10;
+}
+
  if(sc>bs){bs=sc;best=m;}
 }
 let target=null,ts=-1e18;

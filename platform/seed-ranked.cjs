@@ -37,11 +37,15 @@ function register(store, list) {
   return list.map((profile) => {
     const old = store.get('SELECT id FROM players WHERE identity=?', profile.identity);
     if (old) {
-      const saved = store.revision(old.id, 1);
-      check(
-        saved.code === profile.code && saved.provider === profile.provider,
-        '已登记的模拟战机与初始配置不同 ' + profile.name,
+      // A published strategy may become the default for fresh installations.
+      // Resume only with a known revision and never change the active selection.
+      const saved = store.get(
+        'SELECT 1 FROM revisions WHERE player=? AND provider=? AND code=? LIMIT 1',
+        old.id,
+        profile.provider,
+        profile.code,
       );
+      check(saved, '已登记的模拟战机与初始配置不同 ' + profile.name);
       return old.id;
     }
     check(available.length, '游客名称已用尽');
