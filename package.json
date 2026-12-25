@@ -1,0 +1,25 @@
+{
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0"
+  },
+  "name": "sky-arena",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node platform/server.cjs",
+    "test": "node check.cjs && node --test --test-concurrency=1 platform/tests.cjs cli/tests.cjs",
+    "legacy": "node server.cjs",
+    "build": "npm --prefix web run build",
+    "acceptance": "node platform/acceptance.cjs"
+  },
+  "bin": {
+    "skyrace": "cli/skyrace.cjs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/laoqiu/skyrace.git"
+  }
+}

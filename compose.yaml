@@ -1,0 +1,22 @@
+services:
+  skyrace:
+    image: skyrace:web
+    pull_policy: never
+    restart: unless-stopped
+    env_file: ./deploy.env
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.25
+    pids_limit: 64
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - skyrace-data:/data
+volumes:
+  skyrace-data:

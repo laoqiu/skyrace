@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>隐私说明 · SKYRACE 空域对决</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #0a0a0c;
+        color: #d1d1db;
+        font:
+          16px/1.8 system-ui,
+          'Microsoft YaHei',
+          sans-serif;
+      }
+      body {
+        max-width: 720px;
+        margin: auto;
+        padding: 36px 6vw 72px;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1px solid #303035;
+        padding-bottom: 18px;
+      }
+      a {
+        color: #ff995e;
+        text-underline-offset: 4px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        color: white;
+        font: bold italic 19px system-ui;
+      }
+      .brand span {
+        color: #ff884d;
+      }
+      h1,
+      h2 {
+        color: white;
+        line-height: 1.4;
+      }
+      h1 {
+        font-size: 30px;
+        margin: 32px 0 10px;
+      }
+      h2 {
+        font-size: 19px;
+        margin: 28px 0 5px;
+      }
+      p {
+        margin: 8px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"
+        ><img src="/icon.svg" width="36" height="36" alt="" /><b>SKY<span>RACE</span></b></a
+      ><a href="/">返回游戏</a>
+    </header>
+    <main>
+      <h1>隐私说明</h1>
+      <p>
+        SKYRACE
+        空域对决是一款在线编程竞技游戏。你可以匿名观赛、创建游客战机并参加自由赛。登录后可以保存策略、认领游客战机和参加排位。
+      </p>
+      <h2>登录时读取什么</h2>
+      <p>
+        我们使用登录平台提供的账号标识区分玩家，以昵称和头像展示参赛者。Google 登录请求
+        OpenID、邮箱和基本个人资料。GitHub
+        登录只请求公开资料，不申请私有邮箱或仓库权限。我们不读取邮件内容、联系人或云盘文件。
+      </p>
+      <p>
+        如果登录平台返回可用邮箱，Google
+        还需标明已验证，我们只在登录会话中保存脱敏提示，供本人在账号菜单核对。完整邮箱和第三方访问令牌不写入游戏数据库。不同平台的账号不会按邮箱合并。
+      </p>
+      <h2>哪些信息会公开</h2>
+      <p>
+        战机名称、作者昵称和头像、策略厂商、战绩、排位过程与复盘数据可供其他人查看。观看回放时可以看到比赛当时的昵称。加载头像时，浏览器会向对应平台的图片服务器请求图片。账号标识、邮箱提示和策略源码不提供给其他玩家。
+      </p>
+      <h2>策略、比赛与保存期限</h2>
+      <p>
+        游客战机和编辑草稿保存在当前浏览器。检查策略和试赛时，服务器临时执行提交的代码，自由赛不计入公开排位记录。账号战机的策略历史、登录资料与排位记录保存在服务器，用于后续匹配、恢复策略和重现比赛。退出登录不会删除这些内容。请勿在策略中填写密钥或个人信息。
+      </p>
+      <p>
+        服务器使用必要的 Cookie 完成授权并维持登录。登录会话有效期最长为 30
+        天，退出时当前会话和邮箱提示一同删除，过期会话在后续登录时清理。服务器访问日志记录 IP
+        地址、访问路径和请求状态等信息，用于运行维护和排查故障。
+      </p>
+      <h2>如何管理数据</h2>
+      <p>
+        你可以退出登录，清除浏览器的站点数据，或在
+        <a href="https://myaccount.google.com/connections" rel="noreferrer">Google 账号</a>、<a
+          href="https://github.com/settings/applications"
+          rel="noreferrer"
+          >GitHub 设置</a
+        >中撤销授权。撤销授权不会自动清除已保存的游戏数据。
+      </p>
+      <p>
+        如需查询、更正或删除账号数据，请通过应用授权页列出的开发者支持联系方式提出请求，注明登录平台和战机名称。请勿发送密码、验证码或访问令牌。
+      </p>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SKYRACE · 空域对决</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="wrap bar">
+<div class="brand"><svg viewBox="0 0 46 34" width="45" fill="#ff8343"><path d="M0 5h16l7 10L39 0h7L23 33z"/><path fill="#ffbc68" d="M5 18h8l10 15H16zM25 33L43 12h-7z"/></svg>SKY<span>RACE</span></div>
+<nav><button id="home" class="active">空战观赛</button><button data-open="create">我的战机</button><button data-open="league">参赛队列</button><button data-open="history">对局记录</button></nav>
+<button id="queueClock" data-open="league"><span>下轮检查</span><b>03:00</b></button><button data-open="help" class="help"><i data-i="help"></i><span>玩法说明</span></button>
+<button class="primary" data-open="editor"><i data-i="plus"></i>创建战机</button>
+</div></header>
+<section id="garage" class="wrap" hidden></section>
+<section id="lobby" class="wrap" hidden><div class="waitView">
+ <div class="lobbyHeader"><div><span class="tag">SKYRACE　 /　 官方排位赛</span><h1 id="lobbyRound">正在连接</h1><p id="lobbyStatus">读取参赛队列…</p></div>
+ <div class="countBoard"><small id="lobbyTime">下轮检查</small><strong id="lobbyClock">03:00</strong></div></div>
+ <div class="lineup"><div class="seatTitle"><b>出战席位</b><span id="lobbyCount">0 / 6</span><button data-open="league">查看排队顺序 →</button></div><div id="seats"></div>
+ <div class="lobbyFoot"><p>每 3 分钟检查一次，满 6 架自动开赛。累计三负淘汰。</p><button data-open="editor" class="primary">＋ 创建战机</button></div></div>
+ <div id="lastRound"></div></div>
+</section>
+<main id="arena" class="wrap">
+<section id="viewer">
+<div id="stage">
+<canvas id="air" width="1200" height="760" aria-label="深空空战实况"></canvas>
+<div class="hud top"><b id="mode"></b><span id="clock"></span></div>
+<div id="result" hidden></div>
+<div id="manual" hidden><div id="stick"><button data-key="KeyA">◀</button><button data-key="KeyD">▶</button></div><div class="hud" id="payload"></div><div><button id="useItem" data-key="KeyE">道具</button><button data-key="Space">开火</button></div></div>
+</div>
+<div class="controls">
+<div id="liveBar"><strong id="liveKind">实时训练</strong><span id="matchDetails"></span><button data-open="new" id="train">新建训练局</button></div>
+<button id="play" class="play"></button>
+<span id="elapsed"></span>
+<div class="range"><div id="markers"></div><input type="range" id="timeline" aria-label="播放位置" min="0" value="0"></div>
+<span id="duration"></span><button id="sound" title="切换音效"></button>
+<button id="speed" title="播放速度">1×</button>
+<button id="camera" title="全景或跟拍"></button>
+<button id="full" title="全屏" aria-label="全屏"><i data-i="full"></i></button>
+</div></section>
+<aside class="battleInfo">
+<div class="block roster"><h2><i data-i="plane"></i>战机状态<small id="alive"></small></h2><div id="pilots"></div></div>
+<div class="block feed"><h2><i data-i="pulse"></i>对局动态<button data-open="events">全部 <i data-i="right"></i></button></h2><div id="events"></div></div>
+<div class="block track"><h2><i data-i="path"></i>飞行轨迹<button data-open="trace">数据 <i data-i="expand"></i></button></h2><button class="map" data-open="trace" aria-label="放大轨迹与数据"><canvas id="mini" width="600" height="292"></canvas></button></div>
+</aside>
+<div class="footer"><b><i data-i="map"></i>圆形陨石</b><span id="seed"></span><button id="moments" data-open="moments"><i data-i="use"></i>道具回看</button><span id="tip"></span><button id="again"><i data-i="repeat"></i>轮换出生点</button></div>
+<section id="recordRail" hidden></section>
+<section id="rankings" hidden><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="20"><path d="M6 4h12v4a6 6 0 11-12 0Z M6 6H2q0 6 5 6m11-6h4q0 6-5 6m-5 2v6m-5 0h10"/></svg>胜场榜<small>TOP 10</small></h2><div id="rankingHeader"></div><div id="rankingList"></div><div id="rankingNote"></div></section>
+</main>
+<dialog id="dialog"><div class="heading"><h2 id="title"></h2><button id="close" aria-label="关闭"><i data-i="x"></i></button></div><div id="content"></div></dialog>
+<script src="engine.js"></script><script src="draw.js"></script><script src="strategy.js"></script><script src="league.js"></script><script src="audio.js"></script><script src="app.js"></script>
+</body></html>

@@ -1,0 +1,48 @@
+[
+  {
+    "id": "glm-5-4-261123",
+    "name": "GLM-5.4",
+    "provider": "智谱",
+    "source": "ark"
+  },
+  {
+    "id": "deepseek-v4-pro-ga-260813",
+    "name": "DeepSeek-V4-Pro",
+    "provider": "深度求索",
+    "source": "ark"
+  },
+  {
+    "id": "kimi-k3-1-pro-261024",
+    "name": "K3.1 Pro",
+    "provider": "月之暗面",
+    "source": "ark"
+  },
+  {
+    "id": "qwen3.7-plus",
+    "name": "Qwen3.7-Plus",
+    "provider": "通义千问"
+  },
+  {
+    "id": "gemini",
+    "name": "Gemini",
+    "provider": "Google"
+  },
+  {
+    "id": "doubao-seed-2-1-pro-260915",
+    "name": "Doubao-Seed-2.1",
+    "provider": "字节跳动",
+    "source": "ark"
+  },
+  {
+    "id": "gpt-6.3-astra",
+    "name": "GPT-6.3 Astra",
+    "provider": "OpenAI",
+    "source": "codex"
+  },
+  {
+    "id": "gpt-6.2-sol",
+    "name": "GPT-6.2 Sol",
+    "provider": "OpenAI",
+    "source": "codex"
+  }
+]
