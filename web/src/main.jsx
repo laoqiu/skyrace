@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,17 +16,20 @@ import {
   DropdownMenuLabel,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
+import { MatchProgress } from './match-progress';
 import { RulesDialog } from './rules-dialog';
 import { ArrowUpRight, ChevronDown, Zap } from 'lucide-react';
 import { api } from './api';
 import { currentPage, followLink, go, onNavigation } from './router';
 import { Photo, Board, Free, Profile } from './boards';
 import { guestDoc, guestName } from './guest';
-import { Editor } from './editor';
-import { Viewer } from './viewer';
 import './main.css';
 
 import { pages } from './page-heading';
+const loadEditor = () => import('./editor');
+const Editor = lazy(loadEditor);
+const loadViewer = () => import('./viewer');
+const Viewer = lazy(loadViewer);
 const nav = Object.entries(pages);
 function Tickets({ state }) {
   const [now, setNow] = useState(Date.now());
@@ -51,16 +54,23 @@ function App() {
   const [path, setPath] = useState(currentPage);
   const [page, arg] = path.split('/');
   const [state, setState] = useState(),
-    [busy, setBusy] = useState(false),
+    [match, setMatch] = useState(null),
     [error, setError] = useState('');
   const [record, setRecord] = useState(),
     [login, setLogin] = useState(false),
     [trial, setTrial] = useState();
   const [round, setRound] = useState(0),
     [cycle, setCycle] = useState(0);
+  const busy = !!match && !match.error;
+  const submitting = useRef(false);
   const serial = useRef(0);
   const lobby = !page;
   const explicit = ['replay', 'archive', 'review'].includes(page);
+  // Load the engine alongside the match request, never on a standings-only visit.
+  useEffect(() => {
+    if (lobby || explicit) loadViewer().catch(() => {});
+    if (page === 'create') loadEditor().catch(() => {});
+  }, [lobby, explicit, page]);
   async function refresh() {
     const request = ++serial.current;
     const fresh = await api('state');
@@ -96,7 +106,7 @@ function App() {
         ? 'demo'
         : '';
   useEffect(() => {
-    if (!key) return;
+    if (!key || (record?.key === key && record.value)) return;
     let cancelled = false;
     const [route, r] = key.split('/');
     let timer;
@@ -122,10 +132,19 @@ function App() {
       cancelled = true;
     };
   }, [key]);
-  async function play(mode, params) {
-    if (busy) return;
-    setBusy(true);
+  async function play(mode, params, save) {
+    if (submitting.current) return;
+    submitting.current = true;
+    const update = (event) => setMatch((m) => ({ ...m, ...event }));
+    setMatch({
+      mode,
+      count: params.opponents ? params.opponents.length + 1 : null,
+      phase: save ? 'saving' : 'prepare',
+      started: performance.now(),
+    });
     setError('');
+    loadViewer().catch(() => {});
+    let rankedRound;
     try {
       const nonce =
         crypto.randomUUID?.() ||
@@ -135,18 +154,31 @@ function App() {
       const profile = state.me
         ? { revision: state.me.revision }
         : { draft: guestDoc().current, guestName: guestName() };
-      const result = await api(mode, { ...profile, ...params, nonce });
+      if (save) {
+        profile.revision = await save();
+        update({ phase: 'prepare' });
+      }
+      const result = await api(mode, { ...profile, ...params, nonce }, update);
+      update({ phase: 'replay' });
       if (mode === 'rank') {
-        await refresh();
-        go('replay/' + result.round);
+        rankedRound = result.round;
+        refresh().catch((e) => setError(e.message));
+        const [value] = await Promise.all([api('replay', { round: rankedRound }), loadViewer()]);
+        const key = 'replay/' + rankedRound;
+        setRecord({ key, value });
+        go(key);
       } else {
+        await loadViewer();
         setTrial(result);
         go('trial');
       }
+      setMatch(null);
     } catch (e) {
-      setError(e.message);
+      update({
+        error: rankedRound ? '第 ' + rankedRound + ' 场已计分，可稍后从最近比赛查看回放。' : e.message,
+      });
     } finally {
-      setBusy(false);
+      submitting.current = false;
     }
   }
   async function sign(method) {
@@ -285,24 +317,26 @@ function App() {
             </Button>
           </div>
         )}
-        {page === 'create' ? (
-          <Editor
-            key={me?.id || 'guest'}
-            state={state}
-            refresh={refresh}
-            busy={busy}
-            play={play}
-            login={() => setLogin(true)}
-          />
-        ) : page === 'free' ? (
-          <Free key={arg} initial={arg} play={play} state={state} busy={busy} />
-        ) : page === 'leaders' ? (
-          <Board state={state} />
-        ) : page === 'player' ? (
-          <Profile key={arg} id={arg} state={state} />
-        ) : (
-          viewer()
-        )}
+        <Suspense fallback={<p>载入中…</p>}>
+          {page === 'create' ? (
+            <Editor
+              key={me?.id || 'guest'}
+              state={state}
+              refresh={refresh}
+              busy={busy}
+              play={play}
+              login={() => setLogin(true)}
+            />
+          ) : page === 'free' ? (
+            <Free key={arg} initial={arg} play={play} state={state} busy={busy} />
+          ) : page === 'leaders' ? (
+            <Board state={state} />
+          ) : page === 'player' ? (
+            <Profile key={arg} id={arg} state={state} />
+          ) : (
+            viewer()
+          )}
+        </Suspense>
       </main>
       <footer className="shell site-info">
         <span>
@@ -310,6 +344,7 @@ function App() {
         </span>
         <a href="/privacy.html">隐私说明</a>
       </footer>
+      {match && <MatchProgress match={match} dismiss={() => setMatch(null)} />}
       <Dialog open={login} onOpenChange={setLogin}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>

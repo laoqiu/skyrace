@@ -23,13 +23,12 @@ test('visitor defaults persist without replacing saved pilots or OAuth display n
   assert.equal(store.player(id).nick, first.nick);
   const data = new Map();
   global.localStorage = { getItem: (k) => data.get(k), setItem: (k, v) => data.set(k, v) };
-  global.Strategy = { examples };
   t.after(() => {
     delete global.localStorage;
-    delete global.Strategy;
   });
   const guest = await import('../web/src/guest.js');
   const draft = guest.guestDoc().current;
+  assert.equal(draft.code, examples[0].code);
   assert.match(draft.name, /^游客-\d{4}$/);
   assert.equal(guest.guestName(), draft.name);
   assert.match(guest.guestId(), /^[A-F0-9]{12}$/);
@@ -427,7 +426,6 @@ test('laser has one shared budget and can reflect from walls, corners, and intac
   assert(Math.abs(length - 1680) < 1e-6);
 });
 test('camera eases during pause, slows playback only in transition, and can reverse mid-zoom', async () => {
-  global.Sky = require('../engine.js');
   const { flightCamera } = await import('../web/src/camera.js');
   const frame = { planes: [{ x: 370, y: 340, hp: 100 }] };
   const cam = flightCamera();
@@ -439,7 +437,6 @@ test('camera eases during pause, slows playback only in transition, and can reve
   assert.equal(cam.view(840, frame, -1).zoom, 1);
   assert.equal(cam.speed(840), 1);
   assert.equal(flightCamera(true).view(0, frame, 0).zoom, 1.65);
-  delete global.Sky;
 });
 
 async function botServer(t, store, env, runMatch) {
@@ -680,4 +677,94 @@ test('pilot label fades as one unit, keeps its side near a threshold and resets 
   assert.deepEqual(draw(90, 250), { above: true, alpha: 1, fading: false });
   media.matches = true;
   assert.deepEqual(draw(74, 260), { above: false, alpha: 1, fading: false });
+});
+test('hashed files negotiate compression, page entries revalidate and sidecars stay private', async (t) => {
+  const fs = require('node:fs'),
+    path = require('node:path'),
+    z = require('node:zlib');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sky-web-'));
+  t.after(() => fs.rmSync(dir, { force: true, recursive: true }));
+  fs.mkdirSync(path.join(dir, 'assets'));
+  fs.writeFileSync(path.join(dir, 'index.html'), 'shell');
+  const name = 'assets/index-AbX_10-x.js',
+    body = 'console.log("OK")';
+  for (const [suffix, data] of [
+    ['', body],
+    ['.gz', z.gzipSync(body)],
+    ['.br', z.brotliCompressSync(body)],
+  ]) {
+    fs.writeFileSync(path.join(dir, name + suffix), data);
+  }
+  const serve = require('./static.cjs').staticFiles(dir);
+  const server = require('node:http').createServer((req, res) => {
+    try {
+      serve(req, res, req.url);
+    } catch (e) {
+      res.writeHead(e.status || 500);
+      res.end();
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const get = (file, headers = {}, method = 'GET') =>
+    fetch('http://127.0.0.1:' + server.address().port + '/' + file, { headers, method });
+  for (const [accept, expected] of [
+    ['gzip, br', 'br'],
+    ['br;q=0, gzip', 'gzip'],
+    ['identity', null],
+  ]) {
+    const r = await get(name, { 'Accept-Encoding': accept });
+    assert.equal(r.headers.get('content-encoding'), expected);
+    assert.equal(r.headers.get('vary'), 'Accept-Encoding');
+    assert.equal(r.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(await r.text(), body);
+  }
+  const page = await get('leaders');
+  assert.equal(page.headers.get('cache-control'), 'no-cache');
+  assert.equal(await page.text(), 'shell');
+  assert.equal((await get('create', { 'If-None-Match': page.headers.get('etag') })).status, 304);
+  assert.equal((await get(name + '.br')).status, 404);
+  assert.equal(
+    (await get(name, {}, 'HEAD')).headers.get('content-type'),
+    'text/javascript; charset=utf-8',
+  );
+});
+test('streamed matches report progress without disclosing strategies or changing free scores', async (t) => {
+  const store = database(t);
+  const origin = 'http://127.0.0.1:18798';
+  let fail = false;
+  const runMatch = async (sources, cfg, notify) => {
+    if (!cfg) return;
+    notify({ phase: 'battle', seconds: 9 });
+    if (fail) throw new (require('./rules.cjs').RequestError)('模拟出错');
+    return { length: 10, winner: 0, inputs: [] };
+  };
+  const server = createApp({ store, origin, env: {}, runMatch });
+  await new Promise((r) => server.listen(18798, '127.0.0.1', r));
+  t.after(() => server.close());
+  const run = async () => {
+    const response = await fetch(origin + '/api/free', {
+      method: 'POST',
+      headers: { origin, Accept: 'application/x-ndjson', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        draft: { name: '追风', provider: '自研', code: examples[0].code },
+        opponents: [store.roster()[0].id],
+      }),
+    });
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('x-accel-buffering'), 'no');
+    const body = await response.text();
+    assert(!body.includes('function decide'));
+    return body.trim().split('\n').map(JSON.parse);
+  };
+  const lines = await run();
+  assert.deepEqual(lines.slice(0, 3), [
+    { phase: 'battle', count: 2 },
+    { phase: 'battle', seconds: 9 },
+    { phase: 'replay' },
+  ]);
+  assert(lines[3].result.friendly);
+  fail = true;
+  assert.equal((await run()).at(-1).error, '模拟出错');
+  assert.equal(store.recentPage().total, 0);
 });

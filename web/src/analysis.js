@@ -1,18 +1,13 @@
+import Sky from '../../engine.js';
 import { duration } from './api';
 const { FPS, skills } = Sky;
 export function reconstruct(record) {
-  const cfg = record?.cfg || {
-    team: Sky.pilots.slice(0, 6),
-    seed: 22,
-    rotation: 0,
-    loot: true,
-    obstacles: 8,
-  };
+  const { cfg, inputs, positions: corrections } = record;
   const g = Sky.create(cfg),
     frames = [g.frame()];
   while (!g.state.done) {
-    const frame = g.tick(record?.inputs[g.state.t]);
-    const positions = record?.positions?.[frame.t];
+    const frame = g.tick(inputs[g.state.t]);
+    const positions = corrections?.[frame.t];
     if (positions) {
       positions.forEach(([x, y], i) => {
         g.state.planes[i].x = frame.planes[i].x = x;
@@ -21,7 +16,7 @@ export function reconstruct(record) {
     }
     frames.push(frame);
   }
-  if (record && (g.state.t !== record.length || record.winner !== g.state.winner))
+  if (g.state.t !== record.length || record.winner !== g.state.winner)
     throw Error('记录与当前规则不匹配');
   const { events, winner, t } = g.state;
   const name = (i) => cfg.team[i]?.name;
@@ -56,7 +51,7 @@ export function reconstruct(record) {
     return { ...e, text };
   });
   // Historical matches can contain a 0.4s stun. Attribute it to the actual contact.
-  if (record && cfg.ruleset < 8) {
+  if (cfg.ruleset < 8) {
     for (const frame of frames) {
       for (const fx of frame.fx || []) {
         if (fx.type !== 'bump') continue;

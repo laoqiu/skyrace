@@ -1,3 +1,6 @@
+import Sky from '../../engine.js';
+import createArt from '../../draw.js';
+import sfx from '../../audio.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -74,13 +77,13 @@ function ZoneStatus({ zone, tick }) {
 }
 function Track({ game, tick, focus }) {
   const ref = useRef();
-  const art = useMemo(() => createArt(document.createElement('canvas')), []);
+  const art = useMemo(() => createArt(document.createElement('canvas'), Sky), []);
   useEffect(() => {
     art.trace(ref.current, game.frames, tick, game.cfg.team, focus);
   }, [game, tick, focus]);
   return <canvas ref={ref} width="600" height="380" aria-label="轨迹与数据" />;
 }
-export function Viewer({ record, state, autoplay, next, back, review = false }) {
+export default function Viewer({ record, state, autoplay, next, back, review = false }) {
   const game = useMemo(() => reconstruct(record), [record]);
   const {
     length,
@@ -140,7 +143,7 @@ export function Viewer({ record, state, autoplay, next, back, review = false }) 
   }
   useEffect(() => {
     if (recap) setPlaying(false);
-    art.current = createArt(canvas.current);
+    art.current = createArt(canvas.current, Sky);
   }, [game, recap]);
   useEffect(() => {
     let request;

@@ -216,7 +216,8 @@ const Strategy=(()=>{
   }
   return m;
  }
- const examples=[
+ // Bake the original, readable starter into the web build before function names are minified.
+ const examples=typeof __SKYRACE_STARTER__!=='undefined' ? [{code:__SKYRACE_STARTER__}] : [
   ['猎隼','预判航向，抢先开火',chase],['流萤','近身绕飞，交错突袭',orbit],
   ['风铃','预警来弹，刹车转向',guard],['拾荒者','击碎陨石，争夺道具',mine],
   ['回声','借石反射，寻找侧击',ricochet],['赤焰','集中火力，追击残血',rush],

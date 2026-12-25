@@ -1,3 +1,4 @@
+import Strategy from '../../strategy.js';
 // Guest strategies live only in this browser. A trial sends one copy for simulation.
 const savedKey = 'sky.guest.saved';
 const draftKey = 'sky.editor.guest';

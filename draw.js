@@ -1,4 +1,4 @@
-function createArt(air) {
+function createArt(air, Sky = globalThis.Sky) {
   const { W, H, FPS, random, clamp } = Sky,
     pi = Math.PI,
     tau = pi * 2;
@@ -555,3 +555,4 @@ function createArt(air) {
   }
   return { draw, trace, hues, resetLabels };
 }
+if (typeof module !== 'undefined') module.exports = createArt;

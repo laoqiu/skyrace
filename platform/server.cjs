@@ -17,27 +17,8 @@ const {
   PLAYER_LIMIT,
 } = require('./rules.cjs');
 
-const { isPage } = require('./routes.mjs');
-const root = path.resolve(__dirname, '..', 'web', 'dist');
-const mime = {
-  '.js': 'text/javascript',
-  '.html': 'text/html',
-  '.css': 'text/css',
-  '.md': 'text/plain',
-  '.svg': 'image/svg+xml',
-};
-function staticFile(res, pathname, head) {
-  const name = isPage(pathname) ? 'index.html' : pathname.slice(1);
-  check(/^[\w./-]+$/.test(name) && !name.includes('..') && !name.startsWith('/'), '没有该页面', 404);
-  const file = path.join(root, name),
-    type = mime[path.extname(name)];
-  check(type && fs.statSync(file, { throwIfNoEntry: false })?.isFile(), '没有该页面', 404);
-  res.setHeader('Content-Type', type + '; charset=utf-8');
-  if (head) return res.end();
-  fs.createReadStream(file)
-    .on('error', () => res.destroy())
-    .pipe(res);
-}
+const { staticFiles } = require('./static.cjs');
+const { streamMatch } = require('./match-stream.cjs');
 async function readJSON(req) {
   let text = '';
   req.setEncoding('utf8');
@@ -72,6 +53,7 @@ function archive(dir) {
 }
 
 function createApp({ store, origin, local = false, env = process.env, runMatch = simulate, legacyDir }) {
+  const staticFile = staticFiles();
   const identity = auth(store, origin, env, local);
   const active = new Set(),
     old = local && legacyDir ? archive(legacyDir) : null;
@@ -87,7 +69,7 @@ function createApp({ store, origin, local = false, env = process.env, runMatch =
     }
   }
   const handleBotApi = botApi({ key: env.BOT_API_KEY, store, readJSON, withJob, runMatch });
-  async function play(id, input, mode) {
+  async function play(id, input, mode, notify) {
     const ranked = mode === 'rank';
     const draft = !ranked && input.draft ? validateProfile(input.draft) : null;
     check(id || draft, '游客试赛需要提供战机策略');
@@ -125,7 +107,8 @@ function createApp({ store, origin, local = false, env = process.env, runMatch =
     const cfg = setup([draft ? { ...me, ...draft } : me, ...rivals]);
     const source = (p) => store.revision(p.id, p.revision).code;
     const sources = [draft ? draft.code : source(me), ...rivals.map(source)];
-    const result = await runMatch(sources, cfg);
+    notify?.({ phase: 'battle', count: cfg.team.length });
+    const result = await runMatch(sources, cfg, notify);
     if (!ranked) return { ...result, cfg, friendly: true, when: Date.now() };
     return store.settle(id, input.nonce, cfg, result, Date.now());
   }
@@ -151,7 +134,7 @@ function createApp({ store, origin, local = false, env = process.env, runMatch =
     });
     return game;
   }
-  async function api(req, res, route, data) {
+  async function api(req, res, route, data, notify) {
     if (route === 'demo') return demo();
     const id = identity.session(req);
     if (route === 'state') {
@@ -195,7 +178,7 @@ function createApp({ store, origin, local = false, env = process.env, runMatch =
     }
     check(['test', 'save', 'rank', 'free'].includes(route), '没有此接口', 404);
     return withJob(jobKey, async () => {
-      if (route === 'free' || route === 'rank') return await play(id, data, route);
+      if (route === 'free' || route === 'rank') return await play(id, data, route, notify);
       const profile = validateProfile(data);
       await runMatch([profile.code]);
       if (route === 'test') return { ok: true };
@@ -223,7 +206,7 @@ function createApp({ store, origin, local = false, env = process.env, runMatch =
       if (req.method === 'GET' && login)
         return await identity.redirect(req, res, login[1], url, !!login[2]);
       if (req.method === 'GET' || req.method === 'HEAD')
-        return staticFile(res, url.pathname, req.method === 'HEAD');
+        return staticFile(req, res, url.pathname);
       check(
         req.method === 'POST' &&
           url.pathname.startsWith('/api/') &&
@@ -232,7 +215,12 @@ function createApp({ store, origin, local = false, env = process.env, runMatch =
         '请求来源无效',
         403,
       );
-      json(await api(req, res, url.pathname.slice(5), await readJSON(req)));
+      const route = url.pathname.slice(5);
+      const data = await readJSON(req);
+      if ((route === 'rank' || route === 'free') && req.headers.accept === 'application/x-ndjson') {
+        return await streamMatch(req, res, (notify) => api(req, res, route, data, notify));
+      }
+      json(await api(req, res, route, data));
     } catch (error) {
       if (!error.status) console.error('Request failed', error.message);
       if (!res.headersSent)

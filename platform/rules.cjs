@@ -107,10 +107,10 @@ function setup(players) {
   };
 }
 // A separate QuickJS context per strategy. No player code runs on the HTTP event loop.
-function simulate(sources, cfg) {
+function simulate(sources, cfg, onProgress) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(require.resolve('../arena-worker.cjs'), {
-      workerData: { type: cfg ? 'play' : 'test', cfg, sources, fast: true },
+      workerData: { type: cfg ? 'play' : 'test', cfg, sources, fast: true, progress: !!onProgress },
       env: {},
       resourceLimits: { maxOldGenerationSizeMb: 192 },
     });
@@ -125,6 +125,7 @@ function simulate(sources, cfg) {
       else resolve(value);
     }
     worker.on('message', (r) => {
+      if (!ended && r.seconds) onProgress?.({ phase: 'battle', seconds: r.seconds });
       if (r.error || r.end || r.ok) finish(r, r.error);
     });
     worker.once('error', () => finish(null, '策略执行失败'));

@@ -1,9 +1,29 @@
-export async function api(route, data = {}) {
+export async function api(route, data = {}, onProgress) {
   const r = await fetch('/api/' + route, {
     method: 'POST',
     body: JSON.stringify(data),
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: onProgress ? 'application/x-ndjson' : 'application/json',
+    },
   });
+  if (r.headers.get('content-type')?.startsWith('application/x-ndjson')) {
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) throw Error('比赛连接已中断，请先查看比赛记录');
+      buffer += value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.error) throw Error(event.error);
+        if (event.result) return event.result;
+        onProgress(event);
+      }
+    }
+  }
   const json = await r.json();
   if (!r.ok) throw Error(json.error || '无法访问比赛服务');
   return json;

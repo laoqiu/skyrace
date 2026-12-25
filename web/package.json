@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "build": "node prepare.cjs && vite build"
+    "build": "node prepare.cjs && vite build && node compress.cjs"
   },
   "keywords": [],
   "type": "module",

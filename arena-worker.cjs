@@ -146,6 +146,7 @@ async function run() {
     if (!test && !job.fast) port.postMessage({ init: true, frame: g.frame(), events: g.state.events });
     let count = g.state.events.length;
     const begin = performance.now();
+    let lastProgress = begin;
     while (!g.state.done) {
       const snapshot = observation(g, past);
       const commands = g.state.planes.map((p, i) => {
@@ -166,7 +167,13 @@ async function run() {
         continue;
       }
       inputs.push({ commands });
-      if (job.fast) continue;
+      if (job.fast) {
+        if (job.progress && frame.t % Sky.FPS === 0 && performance.now() - lastProgress >= 300) {
+          lastProgress = performance.now();
+          port.postMessage({ seconds: frame.t / Sky.FPS });
+        }
+        continue;
+      }
       const wait = begin + frame.t * 25 - performance.now();
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
       port.postMessage({ frame, events: g.state.events.slice(count) });

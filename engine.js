@@ -6,16 +6,20 @@
     FPS = 40,
     legacyLimit = 70 * FPS,
     TAU = Math.PI * 2;
-  const pilots = [
-    ['赤隼', '#ff5147', 76, 65, 32],
-    ['极光', '#2889ff', 55, 88, 70],
-    ['蜂鸟', '#ffbb22', 84, 40, 90],
-    ['幻影', '#ac68ff', 42, 75, 56],
-    ['青锋', '#16c78b', 62, 55, 48],
-    ['蔷薇', '#ff62ab', 34, 90, 78],
-    ['冰川', '#23cbe6', 48, 48, 55],
-    ['余烬', '#ff822e', 75, 56, 49],
-  ].map(([name, color, attack, evade, loot]) => ({ name, color, attack, evade, loot }));
+  // The web spectator consumes recorded controls only. Local training still has pilots and steering.
+  const replayOnly = typeof __SKYRACE_REPLAY_ONLY__ !== 'undefined' && __SKYRACE_REPLAY_ONLY__;
+  const pilots = replayOnly
+    ? undefined
+    : [
+        ['赤隼', '#ff5147', 76, 65, 32],
+        ['极光', '#2889ff', 55, 88, 70],
+        ['蜂鸟', '#ffbb22', 84, 40, 90],
+        ['幻影', '#ac68ff', 42, 75, 56],
+        ['青锋', '#16c78b', 62, 55, 48],
+        ['蔷薇', '#ff62ab', 34, 90, 78],
+        ['冰川', '#23cbe6', 48, 48, 55],
+        ['余烬', '#ff822e', 75, 56, 49],
+      ].map(([name, color, attack, evade, loot]) => ({ name, color, attack, evade, loot }));
   const skills = {
     laser: '脉冲激光',
     shield: '无敌护盾',
@@ -795,7 +799,7 @@
       useHeld = !!input.use;
       const moves = live.map((p) => {
         if (p.lock) return {};
-        if (!cfg.competition) return cfg.human && p.id === 0 ? controls : steer(p, live);
+        if (!replayOnly && !cfg.competition) return cfg.human && p.id === 0 ? controls : steer(p, live);
         // All entrants supply decisions from the same pre-step snapshot.
         const cmd = input.commands?.[p.id];
         if (!cmd) throw Error('缺少参赛策略指令');
@@ -1136,7 +1140,7 @@
     outside,
     reloadLabel,
     create,
-    pilots,
+    ...(replayOnly ? {} : { pilots }),
     skills,
     clamp,
     random,
@@ -1146,10 +1150,12 @@
     shotReflectionAngle,
   };
   if (typeof module !== 'undefined')
-    module.exports = {
-      ...api,
-      traceLaser,
-      reflectionSource: [surface, reflect, clipRock, shotReflectionAngle].join('\n'),
-    };
+    module.exports = replayOnly
+      ? api
+      : {
+          ...api,
+          traceLaser,
+          reflectionSource: [surface, reflect, clipRock, shotReflectionAngle].join('\n'),
+        };
   else root.Sky = api;
 })(globalThis);

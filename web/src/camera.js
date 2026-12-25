@@ -1,3 +1,4 @@
+import Sky from '../../engine.js';
 // Camera time is independent of the simulation clock, including while paused.
 const wide = { zoom: 1, left: 0, top: 0 };
 const duration = 560;

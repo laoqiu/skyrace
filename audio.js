@@ -56,3 +56,18 @@ function sound(type) {
     src.stop(now + len);
   }
 }
+if (typeof module !== 'undefined') {
+  module.exports = {
+    play: sound,
+    toggle() {
+      if (enabled) {
+        enabled = false;
+        master.gain.value = 0;
+      } else {
+        audio();
+      }
+      return enabled;
+    },
+    active: () => enabled,
+  };
+}

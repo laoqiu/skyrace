@@ -1,3 +1,4 @@
+import Strategy from '../../strategy.js';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -27,7 +28,7 @@ import { Photo } from './boards';
 
 import { guestId, guestName, guestDoc, guestDraft, saveGuest, clearClaimedGuest } from './guest';
 
-export function Editor({ state, refresh, busy, play, login }) {
+export default function Editor({ state, refresh, busy, play, login }) {
   const guest = !state.me;
   const me = state.me || { id: 'guest', nick: guestName() };
   const [claim, setClaim] = useState(null);
@@ -354,15 +355,10 @@ export function Editor({ state, refresh, busy, play, login }) {
           {!guest && (
             <Button
               disabled={blocked || !me.quota.left}
-              onClick={() =>
-                run(async () => {
-                  const revision = await save();
-                  await play('rank', { revision });
-                })
-              }
+              onClick={() => run(() => play('rank', {}, dirty ? save : null))}
             >
               <Send data-icon="inline-start" />
-              {busy ? '正在比赛…' : dirty ? '保存并排位' : '提交排位'}
+              {dirty ? '保存并排位' : '提交排位'}
             </Button>
           )}
         </div>
